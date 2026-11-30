@@ -41,7 +41,7 @@ def con_reintentos(fn, etiqueta, intentos=3, espera=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--id", type=int, help="publica solo este id (prueba manual)")
+    ap.add_argument("--id", type=str, help="publica solo este id (prueba manual)")
     a = ap.parse_args()
     env = publicar.load_env()
     plan = json.load(open(PLAN, encoding="utf-8"))
@@ -52,7 +52,7 @@ def main():
         if p["estado"] != "pendiente":
             continue
         if a.id is not None:
-            if p["id"] == a.id:
+            if str(p["id"]) == str(a.id):
                 pend.append(p)
         else:
             if datetime.date.fromisoformat(p["fecha"]) <= hoy:
