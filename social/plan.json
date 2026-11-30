@@ -296,8 +296,8 @@
     "redes": "both",
     "tipo": "reel",
     "imagenes": [],
-    "video": "https://app.brami3d.app/m/reel-laminador.mp4",
-    "caption": "📂 ¿Sigues copiando a mano los gramos y las horas desde el laminador?\n\nEn Brami3D arrastras el archivo laminado (.gcode, .bgcode o .3mf de Bambu Studio, OrcaSlicer, PrusaSlicer o Cura) y la pieza se rellena sola: peso, tiempo y color del filamento. El archivo se lee en tu navegador, no se sube.\n\n👉 Pruébalo gratis en https://app.brami3d.app/?registro\n\n#impresion3d #3dprinting #bambulab #orcaslicer #prusaslicer #cura #gcode #maker #brami3d",
+    "video": "https://app.brami3d.app/m/camp-08-alex-fundador.mp4",
+    "caption": "Hola, soy Alex, de Brami3D 👋\n\nImprimo en 3D en Tenerife y, gestionando mis propios encargos, acabé creando la app que me faltaba: pedidos, stock de filamento, mantenimiento de las impresoras y el precio real de cada pieza, al céntimo.\n\n💬 ¿Quieres probarla gratis? Comenta la palabra BRAMI y te paso el enlace.\n\n#impresion3d #3dprinting #taller3d #maker #emprendedor #tenerife #canarias #brami3d",
     "estado": "pendiente"
   },
   {
@@ -371,5 +371,55 @@
       "fb": "1153412231189064_122151273141360682",
       "fb_story": "1693044885557189"
     }
+  },
+  {
+    "id": 114,
+    "fecha": "2026-12-16",
+    "redes": "both",
+    "tipo": "reel",
+    "imagenes": [],
+    "video": "https://app.brami3d.app/m/camp-02-comedero.mp4",
+    "caption": "🐶🐱 ¿Cómo se llama tu peludo? Déjanos su nombre en los comentarios 👇\n\nLe fabricamos su comedero elevado con el nombre en relieve y en los colores que elijas, en nuestro taller de Santa Cruz de Tenerife.\n\n📲 Encargos por WhatsApp: 648 93 15 30\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)\n\n#comederoperro #mascotas #perros #gatos #regalopersonalizado #impresion3d #tenerife #canarias #brami3d",
+    "estado": "pendiente"
+  },
+  {
+    "id": 115,
+    "fecha": "2026-12-18",
+    "redes": "both",
+    "tipo": "reel",
+    "imagenes": [],
+    "video": "https://app.brami3d.app/m/nov-reel-calculadora.mp4",
+    "caption": "🧮 Pregunta para quien imprime en 3D: ¿cuánto cobras por hora de impresora?\n\nDi tu cifra en los comentarios 👇 Sin vergüenza, a ver cuánto cobramos cada uno.\n\nY si quieres sacarla bien (material + luz + desgaste + tu tiempo), la calculadora es gratis y sin registro: brami3d.app/software\n\n#impresion3d #3dprinting #precio #maker #negocio3d #bambulab #brami3d",
+    "estado": "pendiente"
+  },
+  {
+    "id": 116,
+    "fecha": "2026-12-21",
+    "redes": "both",
+    "tipo": "reel",
+    "imagenes": [],
+    "video": "https://app.brami3d.app/m/camp-03-juego-equilibrio.mp4",
+    "caption": "🎲 ¿A quién se lo regalarías? Etiquétalo en los comentarios 👇\n\nJuego de equilibrio con SU nombre grabado en la base: un regalo de Navidad o de Reyes que no va a tener nadie más.\n\n⏰ Si es para Reyes, encárgalo ya: lo fabricamos bajo pedido en Tenerife.\n📲 WhatsApp: 648 93 15 30\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)\n\n#regalopersonalizado #reyesmagos #navidad #juegosdemesa #tenerife #canarias #impresion3d #brami3d",
+    "estado": "pendiente"
+  },
+  {
+    "id": 117,
+    "fecha": "2026-12-23",
+    "redes": "both",
+    "tipo": "reel",
+    "imagenes": [],
+    "video": "https://app.brami3d.app/m/brami-monedero-guagua.mp4",
+    "caption": "🚌 Conductores de guagua, taxi y reparto: ¿qué es lo que más os fastidia del cambio?\nA) Las monedas sueltas por todas partes\nB) Contar a toda prisa con la cola esperando\nC) Que se abra el monedero y se caiga todo\nContesta con la letra 👇\n\nEl monedero Brami3D tiene bandeja extraíble con 6 carriles: lo sacas, lo encajas y listo. 25 € / 35 € con IGIC.\n📲 WhatsApp: 648 93 15 30\n\n(Escena animada con IA; el monedero del final es el real)\n\n#conductores #guaguas #taxi #reparto #monedero #tenerife #canarias #impresion3d #brami3d",
+    "estado": "pendiente"
+  },
+  {
+    "id": 118,
+    "fecha": "2026-12-28",
+    "redes": "both",
+    "tipo": "reel",
+    "imagenes": [],
+    "video": "https://app.brami3d.app/m/camp-05-software.mp4",
+    "caption": "📋 Pregunta para talleres de impresión 3D: ¿con qué llevas tus pedidos ahora mismo?\nA) Libreta\nB) Excel\nC) Chats de WhatsApp\nD) De memoria 😅\nContesta con la letra 👇\n\nPara dejar de hacer malabares hicimos Brami3D: pedidos, presupuestos con enlace, stock de filamento y facturas en una sola app. Tiene plan básico gratis.\n👉 https://app.brami3d.app/?registro\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)\n\n#impresion3d #3dprinting #taller3d #maker #negocio3d #brami3d",
+    "estado": "pendiente"
   }
 ]
