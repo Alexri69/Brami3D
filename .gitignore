@@ -29,3 +29,6 @@ __pycache__/
 # Temporales de la Supabase CLI
 supabase/.temp/
 
+
+# Robot de comentarios: memoria local (en CI va en actions/cache)
+social/comentarios-estado.json

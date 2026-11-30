@@ -1,0 +1,66 @@
+name: Responder comentarios (Brami3D)
+
+# Robot de comentarios: cada ~15 min contesta los comentarios normales de Instagram y
+# avisa por correo de los que debe contestar Alex (precios, encargos, quejas, preguntas
+# y todos los de Facebook, que aun no deja contestar solo).
+# - Manual: pestana Actions -> "Run workflow" (con "simular" no publica nada).
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Solo simular (no contesta ni envia correo)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: responder-comentarios
+  cancel-in-progress: false
+
+env:
+  EMAIL_DESTINO: "alexri69@gmail.com"
+  META_PAGE_ID: "1153412231189064"
+  META_IG_USER_ID: "17841442053876570"
+
+jobs:
+  responder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      # Memoria de comentarios ya tratados (no se commitea para no redesplegar la web cada 15 min).
+      - name: Recuperar comentarios ya tratados
+        uses: actions/cache/restore@v6
+        with:
+          path: social/comentarios-estado.json
+          key: comentarios-estado-${{ github.run_id }}
+          restore-keys: comentarios-estado-
+
+      - name: Responder comentarios
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          SIMULAR: ${{ github.event.inputs.simular }}
+        run: |
+          if [ "$SIMULAR" = "true" ]; then
+            python scripts/responder_comentarios.py --simular
+          else
+            python scripts/responder_comentarios.py --email "$EMAIL_DESTINO"
+          fi
+
+      - name: Guardar comentarios tratados
+        if: always() && github.event.inputs.simular != 'true' && hashFiles('social/comentarios-estado.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: social/comentarios-estado.json
+          key: comentarios-estado-${{ github.run_id }}
