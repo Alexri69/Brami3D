@@ -312,7 +312,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/camp-08-alex-fundador.mp4",
     "caption": "Hola, soy Alex, de Brami3D 👋\n\nImprimo en 3D en Tenerife y, gestionando mis propios encargos, acabé creando la app que me faltaba: pedidos, stock de filamento, mantenimiento de las impresoras y el precio real de cada pieza, al céntimo.\n\n💬 ¿Quieres probarla gratis? Comenta la palabra BRAMI y te paso el enlace.\n\n#impresion3d #3dprinting #taller3d #maker #emprendedor #tenerife #canarias #brami3d",
-    "estado": "pendiente"
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/Dgi5-y1OcJt/",
+      "ig_story": "17939768403406421",
+      "fb": "122152828515360682",
+      "fb_story": "1727184142080503"
+    },
+    "publicado_at": "2026-12-04T23:50:04.898143Z"
   },
   {
     "id": 110,
