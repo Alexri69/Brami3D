@@ -494,9 +494,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/dic-02-cuanto-cobras.mp4",
     "caption": "📱 App para talleres 3D\n\n¿Cuánto cobras por esta pieza? Si la respuesta es «lo que me parezca», esto te interesa.\n\nSueltas el G-code o el 3MF en Brami3D y la app rellena gramos, horas y filamento. Te da el coste real y el precio con tu margen, sin Excel y sin calculadora.\n\nPlan básico gratis y 30 días de Pro sin tarjeta.\n\n👉 Pruébala en https://app.brami3d.app/?registro\n\n#impresion3d #3dprinting #gcode #orcaslicer #bambulab #taller3d #precio #maker #brami3d\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)",
-    "estado": "pendiente",
-    "publicado_en": null,
-    "publicado_at": null
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/DgzSf5tP2rB/",
+      "ig_story": "18660606232003914",
+      "fb": "122154123903360682",
+      "fb_story": "2194529208125108"
+    },
+    "publicado_at": "2026-12-11T08:32:41.333814Z"
   },
   {
     "id": "dic26-03",
