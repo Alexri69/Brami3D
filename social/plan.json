@@ -511,9 +511,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/dic-03-adivinas.mp4",
     "caption": "🛠️ Taller en Tenerife\n\nNo te decimos qué es. Mira cómo crece capa a capa y adivina qué sale de la impresora.\n\nTe damos una pista: la ves pasar cada día por Tenerife 🚦\n\nEscribe tu respuesta en los comentarios 👇 (la desvelamos en unos días)\n\n#impresion3d #timelapse #3dprinting #bambulab #taller3d #tenerife #canarias #hechoentenerife #brami3d\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)",
-    "estado": "pendiente",
-    "publicado_en": null,
-    "publicado_at": null
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/Dg4RMvJJNAO/",
+      "ig_story": "17918076039663667",
+      "fb": "122154562101360682",
+      "fb_story": "1506301214762145"
+    },
+    "publicado_at": "2026-12-13T06:57:43.440707Z"
   },
   {
     "id": "dic26-04",
