@@ -545,9 +545,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/dic-05-cliente-acepta.mp4",
     "caption": "📱 App para talleres 3D\n\nTú mandas el presupuesto. Tu cliente lo acepta desde el móvil con un toque, sin registrarse y sin instalar nada.\n\nEn ese mismo enlace ve si su pieza está en cola, imprimiendo, terminada o entregada. Y tú te ahorras el «¿cómo va lo mío?» de las once de la noche.\n\nPásaselo al taller que todavía manda el presupuesto en PDF y espera respuesta.\n\nPlan básico gratis y 30 días de Pro sin tarjeta: https://app.brami3d.app/?registro\n\n#impresion3d #3dprinting #presupuestos #taller3d #autonomos #maker #bambulab #tenerife #brami3d\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)",
-    "estado": "pendiente",
-    "publicado_en": null,
-    "publicado_at": null
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/DhEF4kfBusI/",
+      "ig_story": "17950523661375100",
+      "fb": "122155491753360682",
+      "fb_story": "1482194796761973"
+    },
+    "publicado_at": "2026-12-17T21:09:29.999854Z"
   },
   {
     "id": "dic26-06",
