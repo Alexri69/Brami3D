@@ -3280,7 +3280,7 @@ function textoCondicionesPago(importeTotal, cfg){
 //  BADGE
 // ═══════════════════════════════════════════════
 function mkBadge(val){
-  const map={pendiente:{bg:'rgba(245,158,11,.15)',color:'#fbbf24',border:'rgba(245,158,11,.3)'},imprimiendo:{bg:'rgba(59,130,246,.15)',color:'#60a5fa',border:'rgba(59,130,246,.3)'},terminado:{bg:'rgba(16,185,129,.15)',color:'#34d399',border:'rgba(16,185,129,.3)'},entregado:{bg:'rgba(139,92,246,.15)',color:'#a78bfa',border:'rgba(139,92,246,.3)'},cobrado:{bg:'rgba(34,197,94,.15)',color:'#4ade80',border:'rgba(34,197,94,.3)'},pagado:{bg:'rgba(34,197,94,.15)',color:'#4ade80',border:'rgba(34,197,94,.3)'},activa:{bg:'rgba(16,185,129,.15)',color:'#34d399',border:'rgba(16,185,129,.3)'},mantenimiento:{bg:'rgba(245,158,11,.15)',color:'#fbbf24',border:'rgba(245,158,11,.3)'},averiada:{bg:'rgba(239,68,68,.15)',color:'#f87171',border:'rgba(239,68,68,.3)'}};
+  const map={solicitud:{bg:'rgba(244,114,182,.15)',color:'#f472b6',border:'rgba(244,114,182,.3)'},pendiente:{bg:'rgba(245,158,11,.15)',color:'#fbbf24',border:'rgba(245,158,11,.3)'},imprimiendo:{bg:'rgba(59,130,246,.15)',color:'#60a5fa',border:'rgba(59,130,246,.3)'},terminado:{bg:'rgba(16,185,129,.15)',color:'#34d399',border:'rgba(16,185,129,.3)'},entregado:{bg:'rgba(139,92,246,.15)',color:'#a78bfa',border:'rgba(139,92,246,.3)'},cobrado:{bg:'rgba(34,197,94,.15)',color:'#4ade80',border:'rgba(34,197,94,.3)'},pagado:{bg:'rgba(34,197,94,.15)',color:'#4ade80',border:'rgba(34,197,94,.3)'},activa:{bg:'rgba(16,185,129,.15)',color:'#34d399',border:'rgba(16,185,129,.3)'},mantenimiento:{bg:'rgba(245,158,11,.15)',color:'#fbbf24',border:'rgba(245,158,11,.3)'},averiada:{bg:'rgba(239,68,68,.15)',color:'#f87171',border:'rgba(239,68,68,.3)'}};
   const s=map[val]||{bg:'rgba(148,163,184,.12)',color:'#64748b',border:'rgba(100,116,139,.25)'};
   const lbl=(I18N[LANG]&&I18N[LANG]['st.'+val])||val;
   return`<span class="badge" style="background:${s.bg};color:${s.color};border:1px solid ${s.border}">${esc(lbl)}</span>`;
@@ -4401,7 +4401,7 @@ function generarInformeAnual(){
 //  GRAFICAS DASHBOARD
 // ===============================================
 const CHART_COLORS=['#3b82f6','#34d399','#f59e0b','#a78bfa','#f472b6','#60a5fa','#fb923c','#94a3b8'];
-const ESTADO_COLORS={pendiente:'#fbbf24',imprimiendo:'#60a5fa',terminado:'#34d399',entregado:'#a78bfa',cobrado:'#4ade80',pagado:'#4ade80'};
+const ESTADO_COLORS={solicitud:'#f472b6',pendiente:'#fbbf24',imprimiendo:'#60a5fa',terminado:'#34d399',entregado:'#a78bfa',cobrado:'#4ade80',pagado:'#4ade80'};
 let _charts={};
 function destroyChart(id){if(_charts[id]){_charts[id].destroy();delete _charts[id];}}
 let _chartRetry=0;
@@ -5409,7 +5409,7 @@ function pgAgenda(){
   const hoy=today();
   const d7=new Date(); d7.setDate(d7.getDate()+7); const lim7=isoDate(d7);   // fecha local, no UTC
   // Por hacer/entregar: cualquier pedido no entregado (esté cobrado o no).
-  const pend=_cache.pedidos.filter(o=>o.estado!=='entregado' && o.estado!=='cobrado');
+  const pend=_cache.pedidos.filter(o=>o.estado!=='entregado' && o.estado!=='cobrado' && o.estado!=='solicitud');
   const conFecha=pend.filter(o=>o.fechaEntrega);
   const byDate=(a,b)=>a.fechaEntrega<b.fechaEntrega?-1:1;
   const atrasados=conFecha.filter(o=>o.fechaEntrega<hoy).sort(byDate);
@@ -5498,7 +5498,7 @@ const _P_PAGE_SIZE=20;
 function pgPedidos(){
   const orders=_cache.pedidos; const clients=_cache.clientes; const cfg=_cache.cfg;
   const mon=cfg.moneda||'€';
-  const ESTADOS=['todos','pendiente','imprimiendo','terminado','entregado','cobrado'];
+  const ESTADOS=['todos',...(orders.some(o=>o.estado==='solicitud')?['solicitud']:[]),'pendiente','imprimiendo','terminado','entregado','cobrado'];
   const cuenta=e=>e==='todos'?orders.length:e==='cobrado'?orders.filter(o=>o.cobrado===true).length:orders.filter(o=>o.estado===e).length;
   const chips=ESTADOS.map(e=>`<button class="ped-tab${_pFilt===e?' on':''}" style="--c:${ESTADO_COLORS[e]||'#3b82f6'}" aria-pressed="${_pFilt===e}" onclick="_pFilt='${e}';_pPage=0;_pSelected.clear();render()">${e!=='todos'?'<i></i>':''}${t('st.'+e)}<b>${cuenta(e)}</b></button>`).join('');
   const q=_pSearch.trim().toLowerCase();
@@ -5896,10 +5896,22 @@ function refreshCostPreview(){
 
 function costPrevHTML(c){return[[t('cp.filamentCost'),c.mc.toFixed(2)+'€','#7a9ab8'],[t('cp.electricity'),c.ec.toFixed(2)+'€','#7a9ab8'],[t('cp.postproc'),c.pp.toFixed(2)+'€','#7a9ab8'],[t('cp.design'),c.pd.toFixed(2)+'€','#7a9ab8'],[t('cp.totalCost'),c.tc.toFixed(2)+'€','#fbbf24'],[t('cp.profit'),c.profit.toFixed(2)+'€',c.profit>=0?'#34d399':'#f87171'],[t('cp.finalPrice'),c.fp.toFixed(2)+'€',c.profit>=0?'#60a5fa':'#f87171']].map(([l,v,col])=>`<div class="cost-item"><div class="cost-lbl">${l}</div><div class="cost-val" style="color:${col}">${v}</div></div>`).join('');}
 
+// Archivos que el cliente subió con su solicitud desde la web (archivos.pedido_id, sql/034).
+function webFilesHTML(x){
+  const fs=x&&x.id?(_cache.archivos||[]).filter(f=>f.pedido_id===x.id):[];
+  if(!fs.length) return '';
+  const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+  return `<section class="po-sec s-webfiles">
+<div class="po-sec-h"><span class="po-ico" aria-hidden="true">📎</span><div><div class="po-sec-t">${t('po.webFiles')}</div><div class="po-sec-s">${t('po.webFilesHint')}</div></div></div>
+${fs.map(f=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.is_image?'🖼️':'🧊'} ${esc(f.name)} <span style="color:var(--text4);font-size:11px">${kb(f.size||0)}</span></span><button type="button" class="btn-secondary sm" onclick="dlFile('${esc(f.id)}')">⬇️ ${t('arch.download')}</button></div>`).join('')}
+</section>`;
+}
+
 function pedidoFrm(x={}){
   const cfg=_cache.cfg;
   const cliOpts=[{value:'',label:t('frm.noClient')},..._cache.clientes.map(c=>({value:c.id,label:c.nombre}))];
-  const estOpts=['pendiente','imprimiendo','terminado','entregado'].map(e=>({value:e,label:t('st.'+e)}));
+  // 'solicitud' (pedidos creados desde el formulario de la web, sql/034) solo se ofrece si el pedido ya lo es.
+  const estOpts=[...(x.estado==='solicitud'?['solicitud']:[]),'pendiente','imprimiendo','terminado','entregado'].map(e=>({value:e,label:t('st.'+e)}));
   if(x.lineas&&x.lineas.length>0)_lineas=[...x.lineas.map(l=>({
     ...l,
     id:l.id||uid(),
@@ -5949,6 +5961,7 @@ ${fld(t('frm.orderDate'),'fecha',x.fecha||today(),'date')}${fld(t('frm.deliveryD
 <button class="btn-secondary po-act" style="font-size:12px;padding:7px 14px;white-space:nowrap" onclick="addLinea()">${t('frm.addPart')}</button></div>
 <div id="lineas-container"></div>
 </section>
+${webFilesHTML(x)}
 
 <section class="po-sec s-extras">
 <div class="po-sec-h"><span class="po-ico" aria-hidden="true">✨</span><div><div class="po-sec-t">${t('po.secExtras')}</div><div class="po-sec-s">${t('po.secExtrasHint')}</div></div></div>

@@ -98,6 +98,8 @@ const code = [
   extractFunction('parseTiempoTexto'),
   extractFunction('hexColor'),
   extractFunction('nombreDesdeArchivo'),
+  extractConstLine('esc'),
+  extractFunction('webFilesHTML'),
   extractFunction('detectarLaminador'),
   extractFunction('parseSlicerGcode'),
   extractFunction('parseSliceInfo'),
@@ -534,4 +536,18 @@ test('recorrerExtrusiones: solo piezas, arcos y cambio de filamento', () => {
 test('nombreDesdeArchivo: quita extensiones dobles y guiones bajos', () => {
   assert.equal(ctx.nombreDesdeArchivo('Soporte_movil_PLA.gcode.3mf'), 'Soporte movil PLA');
   assert.equal(ctx.nombreDesdeArchivo('maceta.bgcode'), 'maceta');
+});
+
+test('webFilesHTML: solo pinta los archivos de ese pedido y escapa el nombre', () => {
+  ctx._cache.archivos = [
+    { id: 'a1', pedido_id: 'p1', name: 'pieza<b>.stl', size: 2097152, is_image: false },
+    { id: 'a2', pedido_id: 'p2', name: 'otra.stl', size: 1000 },
+  ];
+  assert.equal(ctx.webFilesHTML({}), '');
+  assert.equal(ctx.webFilesHTML({ id: 'p9' }), '');
+  const h = ctx.webFilesHTML({ id: 'p1' });
+  assert.match(h, /pieza&lt;b&gt;\.stl/);
+  assert.match(h, /2\.0 MB/);
+  assert.match(h, /dlFile\('a1'\)/);
+  assert.doesNotMatch(h, /otra\.stl/);
 });
