@@ -163,6 +163,7 @@ function render(p){
         <div><span class="price-val">${total.toFixed(2)}</span><span class="price-mon">${esc(mon)}</span></div>
       </div>
 
+      <div class="notas"><b>Condiciones de pago:</b> se abonará el 50% del importe (${(total/2).toFixed(2)} ${esc(mon)}) a la aceptación del pedido y el resto a la entrega.</div>
       ${p.notas?`<div class="notas"><b>Notas:</b> ${esc(p.notas)}</div>`:''}
       ${aceptadoHtml}
       ${trackerHtml}

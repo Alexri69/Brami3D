@@ -3397,6 +3397,21 @@ function buildPresupuestoPdf(id){
   doc.text(`${c.fp.toFixed(2)} ${mon}`, ML+W-8, y+13, {align:'right'});
   y+=26;
 
+  // ── Condiciones de pago: 50% a la aceptación del pedido ──
+  {
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5); // medir con la letra final
+    const dl=doc.splitTextToSize(t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon}), W-10);
+    const dh=10+dl.length*4;
+    checkPage(dh+4);
+    doc.setFillColor(255,251,235); doc.setDrawColor(253,230,138); doc.setLineWidth(0.3);
+    doc.roundedRect(ML,y,W,dh,2,2,'FD');
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); setColor([180,83,9]);
+    doc.text(t('pdf.depositTitle'), ML+5, y+6);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5); setColor(NAVY);
+    doc.text(dl, ML+5, y+11);
+    y+=dh+4;
+  }
+
   // ── Forma de pago (Bizum) ──
   if(biz.telefono){
     checkPage(18);
@@ -3453,6 +3468,8 @@ Te envío el presupuesto para tu pedido:
 
 📋 *${o.proyecto}*
 💰 *Precio total: ${c.fp.toFixed(2)} ${mon}*${o.presNum?'\n🔢 Presupuesto Nº: '+o.presNum:''}
+
+💳 ${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}
 
 _¿Tienes alguna pregunta? Estoy a tu disposición._`;
 
@@ -3843,7 +3860,7 @@ async function sendPresupuestoEmail(id){
   let built; try{ built=buildPresupuestoPdf(id); }catch(e){ showToast(e.message,'err',5000); return; } if(!built) return;
   const subject=t('email.subjQuote',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
-  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
@@ -3857,7 +3874,7 @@ async function recordarPresupuesto(id){
   const subject=t('email.subjReminder',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
   const linkLine=(o.shareToken&&_hasShare)?'\n'+t('email.reminderLink',{url:location.origin+'/p.html?t='+o.shareToken}):'';
-  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
