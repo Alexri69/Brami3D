@@ -57,7 +57,8 @@ jobs:
           git add social/plan.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(social): marcar posts publicados [skip ci]"
-            git push
+            git pull --rebase origin main
+            git push || (sleep 3 && git pull --rebase origin main && git push)
           else
             echo "Sin cambios que guardar."
           fi

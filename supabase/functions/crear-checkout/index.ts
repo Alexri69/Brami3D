@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     if (!uResp.ok) return json({ error: "Sesión no válida" }, 401);
     const user = await uResp.json();
 
-    const { plan } = await req.json();
+    const { plan, lang } = await req.json();
     const price = PRICES[plan];
     if (!price) return json({ error: "Plan no válido" }, 400);
 
@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       success_url: `${APP_URL}?pago=ok`,
       cancel_url: `${APP_URL}?pago=cancel`,
       allow_promotion_codes: true,
-      locale: "es",
+      locale: lang === "en" ? "en" : "es",
     });
     return json({ url: session.url });
   } catch (e) {

@@ -66,7 +66,8 @@ Deno.serve(async (req) => {
 
   try {
     // 1) Listar usuarios (Admin API, paginado).
-    type U = { id: string; email?: string };
+    const ahora = Date.now();
+    type U = { id: string; email?: string; banned_until?: string | null };
     const usuarios: U[] = [];
     for (let page = 1; page <= 50; page++) {
       const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=200`, { headers: H });
@@ -74,7 +75,11 @@ Deno.serve(async (req) => {
       const data = await r.json();
       const us: U[] = data.users || [];
       if (!us.length) break;
-      usuarios.push(...us);
+      for (const u of us) {
+        if ((u.email || "").toLowerCase().endsWith("@deleted.brami3d.app")) continue;
+        if (u.banned_until && new Date(u.banned_until).getTime() > ahora) continue;
+        usuarios.push(u);
+      }
       if (us.length < 200) break;
     }
 

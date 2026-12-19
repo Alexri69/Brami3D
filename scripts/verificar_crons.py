@@ -26,12 +26,32 @@ SUPA_KEY = "sb_publishable_4gEjOV3kyfh8_I0f861iow__6b1ueIi"
 ESPERADOS = {"recordatorios": 8, "reenganche": 8, "backup-mensual": 35}
 
 
+def cargar_latidos():
+    headers = {
+        "apikey": SUPA_KEY,
+        "Authorization": f"Bearer {SUPA_KEY}",
+        "Content-Type": "application/json",
+    }
+    # Preferimos la RPC estado_crons (sql/031: no expone conteos internos en resultado).
+    # Si sql/031 aun no se ha ejecutado en Supabase, caemos a la lectura directa.
+    try:
+        req = urllib.request.Request(
+            f"{SUPA_URL}/rest/v1/rpc/estado_crons",
+            data=b"{}",
+            headers=headers,
+            method="POST",
+        )
+        return json.load(urllib.request.urlopen(req)) or []
+    except Exception:
+        req = urllib.request.Request(
+            f"{SUPA_URL}/rest/v1/cron_heartbeat?select=nombre,ultimo",
+            headers={"apikey": SUPA_KEY, "Authorization": f"Bearer {SUPA_KEY}"},
+        )
+        return json.load(urllib.request.urlopen(req)) or []
+
+
 def main():
-    req = urllib.request.Request(
-        f"{SUPA_URL}/rest/v1/cron_heartbeat?select=nombre,ultimo,resultado",
-        headers={"apikey": SUPA_KEY, "Authorization": f"Bearer {SUPA_KEY}"},
-    )
-    rows = json.load(urllib.request.urlopen(req))
+    rows = cargar_latidos()
     por_nombre = {r["nombre"]: r for r in rows}
     ahora = datetime.datetime.now(datetime.timezone.utc)
 
@@ -46,7 +66,7 @@ def main():
         if edad > datetime.timedelta(days=max_dias):
             fallos.append(f"{nombre}: ultimo latido hace {edad.days} dias ({r['ultimo']}) — limite {max_dias}")
         else:
-            print(f"OK  {nombre}: latido de hace {edad.days}d ({r['ultimo']}) resultado={r.get('resultado')}")
+            print(f"OK  {nombre}: latido de hace {edad.days}d ({r['ultimo']})")
 
     if fallos:
         print("\nCRONS CAIDOS O SIN LATIDO:")

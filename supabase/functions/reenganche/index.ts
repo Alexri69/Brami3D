@@ -97,8 +97,9 @@ Deno.serve(async (req) => {
     const yaEnviado = new Set<string>(previos.map((p) => p.user_id as string));
 
     // 3) Listar usuarios (Admin API, paginado).
-    const corte = Date.now() - DIAS * 864e5;
-    type U = { id: string; email?: string; created_at?: string };
+    const ahora = Date.now();
+    const corte = ahora - DIAS * 864e5;
+    type U = { id: string; email?: string; created_at?: string; banned_until?: string | null };
     const candidatos: U[] = [];
     for (let page = 1; page <= 50; page++) {
       const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=200`, { headers: H });
@@ -107,7 +108,9 @@ Deno.serve(async (req) => {
       const users: U[] = data.users || [];
       if (!users.length) break;
       for (const u of users) {
-        if (!u.email || EXCLUDE.includes(u.email.toLowerCase())) continue;
+        const em = (u.email || "").toLowerCase();
+        if (!em || EXCLUDE.includes(em) || em.endsWith("@deleted.brami3d.app")) continue;
+        if (u.banned_until && new Date(u.banned_until).getTime() > ahora) continue; // suspendido o anonimizado
         if (conPedido.has(u.id) || yaEnviado.has(u.id)) continue;
         if (u.created_at && new Date(u.created_at).getTime() > corte) continue; // demasiado reciente
         candidatos.push(u);

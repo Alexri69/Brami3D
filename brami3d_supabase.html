@@ -1046,31 +1046,31 @@ function resolvePlan(row){
   _plan = {tier:'free', source:row?'db':'default', expiresAt:null, trialUntil:row?.trial_until||null, isAdmin:false, isPro:false, hasStripe};
 }
 
-// Cuenta pedidos del mes en curso (usa created_at del pedido en _cache).
+// Cuenta pedidos creados en el mes UTC en curso (mismo criterio que check_limites_free en sql/020).
 function pedidosEsteMes(){
   const d = new Date();
-  const yy = d.getFullYear(), mm = d.getMonth();
+  const yy = d.getUTCFullYear(), mm = d.getUTCMonth();
   return _cache.pedidos.filter(o=>{
-    const f = o.fecha || o.created_at;
+    const f = o.createdAt || o.created_at || o.fecha;
     if(!f) return false;
     const od = new Date(f);
-    return od.getFullYear()===yy && od.getMonth()===mm;
+    return od.getUTCFullYear()===yy && od.getUTCMonth()===mm;
   }).length;
 }
 
 // Modal de upgrade cuando el usuario free toca techo.
 function showUpgradeModal(reason){
-  const msg = reason || 'Has alcanzado el límite de tu plan Free.';
+  const msg = reason || t('plan.limitDefault');
   const html = `
     <div style="text-align:center;padding:8px 4px">
       <div style="font-size:48px;margin-bottom:8px">🚀</div>
-      <h3 style="margin:0 0 10px;color:var(--text2)">Actualiza a Pro</h3>
+      <h3 style="margin:0 0 10px;color:var(--text2)">${t('plan.upgradeTitle')}</h3>
       <p style="color:var(--text4);margin:0 0 18px;line-height:1.5">${esc(msg)}</p>
       <div style="background:rgba(96,165,250,.08);border:1px solid rgba(96,165,250,.25);border-radius:10px;padding:14px;margin-bottom:18px;text-align:left">
-        <div style="font-weight:700;color:var(--text2);margin-bottom:8px">Plan Pro incluye:</div>
+        <div style="font-weight:700;color:var(--text2);margin-bottom:8px">${t('plan.includes')}</div>
         <div style="color:var(--text3);font-size:13px;line-height:1.7">
-          ✓ Pedidos y clientes ilimitados<br>
-          ✓ Todo lo del plan gratis (facturas, registro fiscal, informes y exportaciones)
+          ${t('plan.feat1')}<br>
+          ${t('plan.feat2')}
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
@@ -1098,7 +1098,7 @@ async function irACheckout(plan){
     const r=await fetch(SUPA_URL+'/functions/v1/crear-checkout',{
       method:'POST',
       headers:{ 'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY,'x-user-token':userToken },
-      body: JSON.stringify({ plan })
+      body: JSON.stringify({ plan, lang: LANG })
     });
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.url){ _checkoutEnCurso=false; if(j.portal){ showToast(j.error,'ok',5000); setTimeout(()=>irAPortal(),1500); return; } showToast(t('plan.checkoutErr')+': '+(j.error||('HTTP '+r.status)),'err',7000); return; }
@@ -1153,14 +1153,14 @@ function checkPlanLimit(action, editingId){
   if(_plan.isPro || _plan.isAdmin) return true;
   if(action==='nuevoCliente' && !editingId){
     if(_cache.clientes.length >= FREE_LIMITS.clientes){
-      showUpgradeModal(`El plan Free permite hasta ${FREE_LIMITS.clientes} clientes. Actualiza a Pro para añadir más.`);
+      showUpgradeModal(t('plan.limitClients',{n:FREE_LIMITS.clientes}));
       return false;
     }
   }
   if(action==='nuevoPedido' && !editingId){
     const n = pedidosEsteMes();
     if(n >= FREE_LIMITS.pedidosPorMes){
-      showUpgradeModal(`El plan Free permite ${FREE_LIMITS.pedidosPorMes} pedidos al mes. Este mes ya llevas ${n}. Actualiza a Pro para seguir creando pedidos.`);
+      showUpgradeModal(t('plan.limitOrders',{max:FREE_LIMITS.pedidosPorMes,n}));
       return false;
     }
   }
@@ -2304,7 +2304,8 @@ function mapPedidos(rows){ return rows.map(r=>({
   anticipo:r.anticipo!=null?parseFloat(r.anticipo):0,
   shareToken:r.share_token||null, precioPublico:r.precio_publico!=null?parseFloat(r.precio_publico):null,
   aceptado:r.aceptado||false, aceptadoFecha:r.aceptado_fecha||null,
-  stockDescontado:r.stock_descontado||false
+  stockDescontado:r.stock_descontado||false,
+  createdAt:r.created_at||null
 }));}
 
 function mapImpresoras(rows){ return rows.map(r=>({
@@ -2807,34 +2808,36 @@ function refreshBizHeader(){
 }
 
 function showPlanInfo(){
-  const t = _plan.tier==='admin'?'Admin (owner)':_plan.tier==='pro'?(_plan.source==='trial'?'Pro (trial)':'Pro'):'Free';
+  const tierName = _plan.tier==='admin'?'Admin (owner)':_plan.tier==='pro'?(_plan.source==='trial'?'Pro (trial)':'Pro'):'Free';
   const pedidos = pedidosEsteMes();
   const clientes = _cache.clientes.length;
+  const loc = LANG==='en'?'en-GB':'es-ES';
   // Botón al portal de Stripe — se muestra siempre que exista una suscripción de pago.
   const btnGestionar = _plan.hasStripe
-    ? `<div style="margin-top:14px"><button class="btn-secondary" style="width:100%;justify-content:center" onclick="closeModal();irAPortal()">⚙️ Gestionar suscripción</button>
-       <p style="color:var(--text5);font-size:11px;margin:8px 0 0;text-align:center">Cambia la tarjeta, descarga facturas o cancela la renovación.</p></div>`
+    ? `<div style="margin-top:14px"><button class="btn-secondary" style="width:100%;justify-content:center" onclick="closeModal();irAPortal()">${t('plan.manageSub')}</button>
+       <p style="color:var(--text5);font-size:11px;margin:8px 0 0;text-align:center">${t('plan.manageHint')}</p></div>`
     : '';
   let detalle='';
   if(_plan.isAdmin){
-    detalle='<p style="color:var(--text4);margin:0 0 12px">Acceso sin límites como propietario.</p>'+btnGestionar;
+    detalle=`<p style="color:var(--text4);margin:0 0 12px">${t('plan.ownerNote')}</p>`+btnGestionar;
   } else if(_plan.isPro){
-    const exp = _plan.expiresAt ? new Date(_plan.expiresAt).toLocaleDateString('es-ES') : null;
-    const tr  = _plan.trialUntil ? new Date(_plan.trialUntil).toLocaleDateString('es-ES') : null;
+    const exp = _plan.expiresAt ? new Date(_plan.expiresAt).toLocaleDateString(loc) : null;
+    const tr  = _plan.trialUntil ? new Date(_plan.trialUntil).toLocaleDateString(loc) : null;
     detalle = (_plan.source==='trial'
-      ? `<p style="color:var(--text4);margin:0 0 12px">Trial gratuito hasta <b>${esc(tr||'')}</b>. Acceso a todas las funciones.</p>`
-      : `<p style="color:var(--text4);margin:0 0 12px">Plan Pro activo${exp?` hasta <b>${esc(exp)}</b>`:''}. Pedidos y clientes ilimitados.</p>`)
+      ? `<p style="color:var(--text4);margin:0 0 12px">${t('plan.trialUntil',{d:esc(tr||'')})}</p>`
+      : `<p style="color:var(--text4);margin:0 0 12px">${exp?t('plan.proActiveUntil',{d:esc(exp)}):t('plan.proActive')}</p>`)
       + btnGestionar;
   } else {
     detalle = `
-      <p style="color:var(--text4);margin:0 0 12px">Este mes: <b>${pedidos} / ${FREE_LIMITS.pedidosPorMes}</b> pedidos · <b>${clientes} / ${FREE_LIMITS.clientes}</b> clientes.</p>
-      <p style="color:var(--text4);margin:0 0 12px">Actualiza a Pro para pedidos y clientes ilimitados.</p>
+      <p style="color:var(--text4);margin:0 0 12px">${t('plan.monthUsage',{p:pedidos,mp:FREE_LIMITS.pedidosPorMes,c:clientes,mc:FREE_LIMITS.clientes})}</p>
+      <p style="color:var(--text4);margin:0 0 12px">${t('plan.upgradeHint')}</p>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
-        <button class="btn-primary" style="justify-content:center" onclick="closeModal();irACheckout('mensual')">💳 Pro Mensual — 9€/mes</button>
-        <button class="btn-primary" style="justify-content:center;background:var(--bg4);color:var(--text2)" onclick="closeModal();irACheckout('anual')">💳 Pro Anual — 79€/año</button>
+        <button class="btn-primary" style="justify-content:center" onclick="closeModal();irACheckout('mensual')">${t('plan.proMonthly')}</button>
+        <button class="btn-primary" style="justify-content:center;background:var(--bg4);color:var(--text2)" onclick="closeModal();irACheckout('anual')">${t('plan.proAnnual')}</button>
+        <div style="display:flex;gap:8px"><a href="https://www.paypal.me/Brami3D/9EUR" target="_blank" rel="noopener" class="btn-secondary" style="flex:1;text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center">${t('plan.payPaypal')} · ${LANG==='en'?'€9/mo':'9 €/mes'}</a><a href="https://www.paypal.me/Brami3D/79EUR" target="_blank" rel="noopener" class="btn-secondary" style="flex:1;text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center">${t('plan.payPaypal')} · ${LANG==='en'?'€79/yr':'79 €/año'}</a></div>
       </div>`;
   }
-  openModal(msh('Tu plan: '+t, detalle + '<div style="text-align:center;margin-top:12px"><button class="btn-secondary" onclick="closeModal()">Cerrar</button></div>'));
+  openModal(msh(t('plan.yourPlan',{t:tierName}), detalle + `<div style="text-align:center;margin-top:12px"><button class="btn-secondary" onclick="closeModal()">${t('common.close')}</button></div>`));
 }
 
 function toggleMobSearch(){
@@ -3873,7 +3876,8 @@ async function recordarPresupuesto(id){
   let built; try{ built=buildPresupuestoPdf(id); }catch(e){ showToast(e.message,'err',5000); return; } if(!built) return;
   const subject=t('email.subjReminder',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
-  const linkLine=(o.shareToken&&_hasShare)?'\n'+t('email.reminderLink',{url:location.origin+'/p.html?t='+o.shareToken}):'';
+  const langQ=LANG==='en'?'&lang=en':'';
+  const linkLine=(o.shareToken&&_hasShare)?'\n'+t('email.reminderLink',{url:location.origin+'/p.html?t='+o.shareToken+langQ}):'';
   const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
@@ -3890,7 +3894,7 @@ async function sharePresupuestoLink(id){
   const ok=await dbSave('pedidos',{id:o.id, share_token:token, precio_publico:c.fp});
   if(!ok) return;
   _cache.pedidos=_cache.pedidos.map(x=>x.id===id?{...x,shareToken:token,precioPublico:c.fp}:x);
-  const url=location.origin+'/p.html?t='+token;
+  const url=location.origin+'/p.html?t='+token+(LANG==='en'?'&lang=en':'');
   const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{};
   let ph=(cl.telefono||'').replace(/[^\d+]/g,''); if(ph&&!ph.startsWith('+')){ph=ph.startsWith('34')?'+'+ph:'+34'+ph;}
   const waUrl='https://wa.me/'+ph+'?text='+encodeURIComponent(t('share.waMsg',{p:o.proyecto,url}));
@@ -6176,7 +6180,7 @@ async function saveO(id){
     // shareToken/precioPublico/aceptado se conservan del pedido previo: la BD no
     // los toca en este upsert, y si la caché los perdiera, el botón 🔗 generaría
     // un token nuevo que invalidaría el enlace que ya tiene el cliente.
-    const mapped={id:row.id,clienteId:d.clienteId,proyecto:d.proyecto,material:mainMat,peso:pesoTotal,tiempoImpresion:tiempoTotal,estado:d.estado,notas:d.notas,fecha:d.fecha,gananciaManual:d.gananciaManual,precioFinal:row.precio_final,costePostprocesado:d.costePostprocesado,costeDiseno:d.costeDiseno||0,presNum:presNum,facturaNum:prevOrder?.facturaNum||null,facturaFecha:prevOrder?.facturaFecha||null,lineas:_lineas,fotoUrl:fotoUrl||null,fotoPath:_fotoPath||null,impresoraId:d.impresoraId||null,cobrado:nuevoCobrado,fechaCobrado:fechaCobradoFinal,fechaEntrega:d.fechaEntrega||null,anticipo:(_hasAnticipo&&d.anticipo!==''&&d.anticipo!=null)?(parseFloat(d.anticipo)||0):(prevOrder?.anticipo||0),shareToken:prevOrder?.shareToken||null,precioPublico:row.precio_publico!==undefined?row.precio_publico:(prevOrder?.precioPublico??null),aceptado:prevOrder?.aceptado||false,aceptadoFecha:prevOrder?.aceptadoFecha||null,stockDescontado:stockDesc};
+    const mapped={id:row.id,clienteId:d.clienteId,proyecto:d.proyecto,material:mainMat,peso:pesoTotal,tiempoImpresion:tiempoTotal,estado:d.estado,notas:d.notas,fecha:d.fecha,gananciaManual:d.gananciaManual,precioFinal:row.precio_final,costePostprocesado:d.costePostprocesado,costeDiseno:d.costeDiseno||0,presNum:presNum,facturaNum:prevOrder?.facturaNum||null,facturaFecha:prevOrder?.facturaFecha||null,lineas:_lineas,fotoUrl:fotoUrl||null,fotoPath:_fotoPath||null,impresoraId:d.impresoraId||null,cobrado:nuevoCobrado,fechaCobrado:fechaCobradoFinal,fechaEntrega:d.fechaEntrega||null,anticipo:(_hasAnticipo&&d.anticipo!==''&&d.anticipo!=null)?(parseFloat(d.anticipo)||0):(prevOrder?.anticipo||0),shareToken:prevOrder?.shareToken||null,precioPublico:row.precio_publico!==undefined?row.precio_publico:(prevOrder?.precioPublico??null),aceptado:prevOrder?.aceptado||false,aceptadoFecha:prevOrder?.aceptadoFecha||null,stockDescontado:stockDesc,createdAt:prevOrder?.createdAt||new Date().toISOString()};
     if(id)_cache.pedidos=_cache.pedidos.map(o=>o.id===id?mapped:o);else _cache.pedidos.unshift(mapped);
     render();refreshAlerts();
     // Si se acaba de marcar como cobrado: descontar filamento y generar factura.
@@ -6688,6 +6692,7 @@ function pgRegistro(){
   <span style="background:#1e3a8a;color:#bfdbfe;border-radius:99px;padding:3px 10px;font-size:11px;font-weight:700;letter-spacing:.3px">MODO NO-VERIFACTU</span>
   <span style="color:var(--text4);font-size:12px">RD 1007/2023 · Orden HAC/1177/2024 · SIF Brami3D v${esc(SIF_VERSION)}</span>
   <span style="flex:1"></span>
+  <button class="btn-secondary" onclick="mostrarDeclaracionResponsableSIF()">📜 Declaración responsable</button>
   <button class="btn-secondary" onclick="abrirExportTrimestral()">📦 Export trimestral (gestor)</button>
   <button class="btn-primary" onclick="exportarRegistrosXML()">📄 Exportar XML AEAT</button>
 </div>
@@ -6728,7 +6733,8 @@ async function cargarRegistroFiscal(){
         +['Nº Factura','Fecha','Tipo','Receptor','Base','Total','Huella (SHA-256)',''].map(h=>`<th style="text-align:left;padding:8px 10px;color:var(--text3);font-weight:600">${h}</th>`).join('')
         +'</tr></thead><tbody>'
         +R.map(r=>{
-          const tipoTag=r.tipo==='rectificativa'?'<span style="background:#78350f;color:#fde68a;border-radius:4px;padding:1px 6px;font-size:10px">R1</span>':(r.tipo==='anulacion'?'<span style="background:#7f1d1d;color:#fecaca;border-radius:4px;padding:1px 6px;font-size:10px">F2</span>':'<span style="background:#064e3b;color:#a7f3d0;border-radius:4px;padding:1px 6px;font-size:10px">F1</span>');
+          const codTipo=tipoFacturaAEAT(r);
+          const tipoTag=(codTipo==='R1'||codTipo==='R5')?`<span style="background:#78350f;color:#fde68a;border-radius:4px;padding:1px 6px;font-size:10px">${codTipo}</span>`:(codTipo==='ANULACION'?'<span style="background:#7f1d1d;color:#fecaca;border-radius:4px;padding:1px 6px;font-size:10px">ANUL</span>':`<span style="background:#064e3b;color:#a7f3d0;border-radius:4px;padding:1px 6px;font-size:10px">${codTipo}</span>`);
           // Acciones: una emisión solo se puede rectificar UNA vez (el registro
           // es append-only; la rectificativa anula el total con importes negativos).
           const rectificadaPor=R.find(x=>x.rectifica_id===r.id);
@@ -7007,7 +7013,7 @@ async function generarExportTrimestral(){
       const rows=R.map(r=>{
         const [d1,d2]=desgloseImpuestos(r);
         tq1+=d1.cuota; tq2+=d2?d2.cuota:0;
-        return [cel(r.factura_num),cel(r.factura_fecha),cel(r.tipo==='emision'?'F1':(r.tipo==='rectificativa'?'R1':'F2')),cel(r.receptor_nombre||''),cel(r.receptor_nif||''),Number(r.base_imponible||0).toFixed(2),d1.tipo,d1.cuota.toFixed(2),d2?d2.tipo:'',d2?d2.cuota.toFixed(2):'',Number(r.importe_total||0).toFixed(2),cel(r.motivo_rectificacion||'')].join(';');
+        return [cel(r.factura_num),cel(r.factura_fecha),cel(tipoFacturaAEAT(r)),cel(r.receptor_nombre||''),cel(r.receptor_nif||''),Number(r.base_imponible||0).toFixed(2),d1.tipo,d1.cuota.toFixed(2),d2?d2.tipo:'',d2?d2.cuota.toFixed(2):'',Number(r.importe_total||0).toFixed(2),cel(r.motivo_rectificacion||'')].join(';');
       });
       const tb=R.reduce((s,r)=>s+Number(r.base_imponible||0),0);
       const tt=R.reduce((s,r)=>s+Number(r.importe_total||0),0);

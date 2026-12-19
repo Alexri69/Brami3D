@@ -68,9 +68,11 @@ def clasificar(texto, contexto):
     if NEGATIVO.search(t):
         return "avisar", "parece una queja o critica"
     if contexto == "cifra" and "?" not in t and len(t) <= 120:
-        return "responder", "cifra"   # «2 € la hora» contesta a la pregunta del post, no es una compra
+        return "responder", "cifra"   # «2 € la hora» o «15 € en monedas» contesta al reto, no es compra
     if COMPRA.search(t):
         return "responder_y_avisar", "pregunta de precio o encargo"
+    if contexto == "adivina" and len(t) <= 120:
+        return "responder", "adivina" # «¿Es una guagua de Titsa?» es una apuesta del juego, no una duda comercial
     if "?" in t and len(t) > 12:
         return "avisar", "es una pregunta"
     if VOTO.match(t):
@@ -92,8 +94,10 @@ def contexto_de(caption):
         return "regalo"
     if "contesta con la letra" in c:
         return "encuesta"
-    if "cobras por hora" in c or "di tu cifra" in c:
+    if "cobras por hora" in c or "di tu cifra" in c or "dinos una cifra" in c or "cuantas monedas" in c:
         return "cifra"
+    if "adivina" in c:
+        return "adivina"
     return "general"
 
 
@@ -119,8 +123,13 @@ PLANTILLAS = {
         "¡Voto contado! 😄 Gracias por contestar.",
     ],
     "cifra": [
-        "¡Gracias por compartirlo! 🧮 Así nos hacemos una idea de cómo cobra cada taller.",
-        "¡Buen dato! 🙌 Si quieres afinarlo, la calculadora gratis está en brami3d.app/software",
+        "¡Gracias por compartirlo! 🙌 Así vemos cómo va el día a día.",
+        "¡Buen dato! 🙌 Gracias por participar en los comentarios.",
+    ],
+    "adivina": [
+        "👀 ¡Apuntada tu apuesta! En unos días desvelamos qué sale de la impresora.",
+        "🤔 ¡Frío o caliente! Muy pronto enseñamos la pieza terminada.",
+        "🙌 ¡Gracias por jugar! Quédate atento, que pronto enseñamos el resultado.",
     ],
     "voto": [
         "¡Anotado! 🙌 Gracias por votar.",

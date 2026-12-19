@@ -64,15 +64,18 @@ const ctx = vm.createContext({ console, URLSearchParams });
 const code = [
   'var CU = null;',
   'var _plan = {};',
-  'var _cache = { filamentos: [], impresoras: [] };',
+  'var _cache = { filamentos: [], impresoras: [], pedidos: [] };',
   extractConstLine('ADMIN_EMAILS'),
   extractConstLine('isoDate'),
   extractFunction('calcLineasTotals'),
   extractFunction('costeGramoFil'),
   extractFunction('congelarPreciosLineas'),
   extractFunction('calcOrderCosts'),
+  extractFunction('tipoFacturaAEAT'),
+  extractFunction('codigoImpuestoAEAT'),
   extractFunction('canonicalRegistroString'),
   extractFunction('resolvePlan'),
+  extractFunction('pedidosEsteMes'),
   extractFunction('numVal'),
   extractFunction('validateNum'),
   extractFunction('qrAEATUrl'),
@@ -182,10 +185,10 @@ test('calcOrderCosts: coste eléctrico usa el consumo de la impresora asignada',
   approx(c.ec, 0.8);          // 10 h × 0.4 kW × 0.20
 });
 
-// ── canonicalRegistroString (hash VeriFactu) ────────────────────────────────
-test('canonicalRegistroString: formato canónico exacto (Orden HAC/1177/2024)', () => {
+// ── canonicalRegistroString / tipoFacturaAEAT / codigoImpuestoAEAT ──────────
+test('canonicalRegistroString: formato canónico exacto F1 con NIF (Orden HAC/1177/2024)', () => {
   const s = ctx.canonicalRegistroString({
-    emisor_nif: 'B12345678', factura_num: 'B3D-F-2026-001', factura_fecha: '2026-07-03',
+    emisor_nif: 'B12345678', receptor_nif: '43807041E', factura_num: 'B3D-F-2026-001', factura_fecha: '2026-07-03',
     tipo: 'emision', cuota_iva: 4.2, importe_total: 24.2,
     hash_anterior: 'abc123', ts_emision: '2026-07-03T10:00:00.000Z',
   });
@@ -195,19 +198,40 @@ test('canonicalRegistroString: formato canónico exacto (Orden HAC/1177/2024)', 
     'ImporteTotal=24.20&Huella=abc123&FechaHoraHusoGenRegistro=2026-07-03T10:00:00.000Z');
 });
 
-test('canonicalRegistroString: códigos de tipo R1/F2 y campos vacíos', () => {
-  assert.match(ctx.canonicalRegistroString({ tipo: 'rectificativa', ts_emision: 'T' }), /TipoFactura=R1/);
-  assert.match(ctx.canonicalRegistroString({ tipo: 'anulacion', ts_emision: 'T' }), /TipoFactura=F2/);
+test('canonicalRegistroString: F2 simplificada sin NIF, R1/R5 rectificativas y ANULACION', () => {
+  assert.match(ctx.canonicalRegistroString({ tipo: 'emision', ts_emision: 'T' }), /TipoFactura=F2/);
+  assert.match(ctx.canonicalRegistroString({ tipo: 'rectificativa', receptor_nif: 'B12345678', ts_emision: 'T' }), /TipoFactura=R1/);
+  assert.match(ctx.canonicalRegistroString({ tipo: 'rectificativa', ts_emision: 'T' }), /TipoFactura=R5/);
+  assert.match(ctx.canonicalRegistroString({ tipo: 'anulacion', ts_emision: 'T' }), /TipoFactura=ANULACION/);
   assert.match(ctx.canonicalRegistroString({ ts_emision: 'T' }), /FechaExpedicionFactura=&/);
 });
 
 test('canonicalRegistroString: rectificativa con importes negativos (2 decimales con signo)', () => {
   const s = ctx.canonicalRegistroString({
-    tipo: 'rectificativa', cuota_iva: -4.2, importe_total: -24.2, ts_emision: 'T',
+    tipo: 'rectificativa', receptor_nif: 'B12345678', cuota_iva: -4.2, importe_total: -24.2, ts_emision: 'T',
   });
   assert.match(s, /TipoFactura=R1/);
   assert.match(s, /CuotaTotal=-4\.20/);
   assert.match(s, /ImporteTotal=-24\.20/);
+});
+
+test('codigoImpuestoAEAT: códigos oficiales AEAT (01 IVA, 02 IPSI, 03 IGIC, 05 Otros)', () => {
+  assert.equal(ctx.codigoImpuestoAEAT('IGIC'), '03');
+  assert.equal(ctx.codigoImpuestoAEAT('igic 7%'), '03');
+  assert.equal(ctx.codigoImpuestoAEAT('IPSI'), '02');
+  assert.equal(ctx.codigoImpuestoAEAT('IVA'), '01');
+  assert.equal(ctx.codigoImpuestoAEAT(''), '01');
+  assert.equal(ctx.codigoImpuestoAEAT('Sales Tax'), '05');
+});
+
+test('pedidosEsteMes: cuenta por createdAt UTC (igual que sql/020), no por fecha manual atrasada', () => {
+  const ahoraIso = new Date().toISOString();
+  ctx._cache.pedidos = [
+    { id: '1', fecha: '2020-01-15', createdAt: ahoraIso },
+    { id: '2', fecha: ahoraIso.slice(0, 10), createdAt: '2020-01-15T10:00:00.000Z' },
+  ];
+  assert.equal(ctx.pedidosEsteMes(), 1);
+  ctx._cache.pedidos = [];
 });
 
 // ── resolvePlan ─────────────────────────────────────────────────────────────

@@ -45,6 +45,17 @@ async function setPlan(userId: string, fields: Record<string, unknown>) {
   }
 }
 
+async function findUserByCustomer(customerId?: string | null): Promise<string | null> {
+  if (!customerId) return null;
+  const r = await fetch(
+    `${SUPABASE_URL}/rest/v1/user_plans?stripe_customer_id=eq.${encodeURIComponent(customerId)}&select=user_id&limit=1`,
+    { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } },
+  );
+  if (!r.ok) return null;
+  const rows = (await r.json().catch(() => [])) as { user_id?: string }[];
+  return rows[0]?.user_id || null;
+}
+
 Deno.serve(async (req) => {
   const sig = req.headers.get("stripe-signature");
   const body = await req.text();
@@ -58,17 +69,32 @@ Deno.serve(async (req) => {
   }
 
   try {
+    // deno-lint-ignore no-explicit-any
     const obj: any = event.data.object;
     if (event.type === "checkout.session.completed") {
-      const userId = obj.client_reference_id || obj.metadata?.user_id;
-      if (userId) await setPlan(userId, { plan: "pro", stripe_customer_id: obj.customer, stripe_subscription_id: obj.subscription });
+      const userId = obj.client_reference_id || obj.metadata?.user_id || await findUserByCustomer(obj.customer);
+      if (userId) {
+        let expires: string | null = null;
+        if (obj.subscription) {
+          try {
+            const sub = await stripe.subscriptions.retrieve(String(obj.subscription));
+            if (sub?.current_period_end) expires = new Date(sub.current_period_end * 1000).toISOString();
+          } catch (_) { /* si falla la lectura puntual, expires_at=null limpia cualquier vencimiento viejo */ }
+        }
+        await setPlan(userId, {
+          plan: "pro",
+          expires_at: expires,
+          stripe_customer_id: obj.customer,
+          stripe_subscription_id: obj.subscription,
+        });
+      }
     } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
-      const userId = obj.metadata?.user_id;
+      const userId = obj.metadata?.user_id || await findUserByCustomer(obj.customer);
       const active = ["active", "trialing", "past_due"].includes(obj.status);
       const expires = obj.current_period_end ? new Date(obj.current_period_end * 1000).toISOString() : null;
       if (userId) await setPlan(userId, { plan: active ? "pro" : "free", expires_at: expires, stripe_customer_id: obj.customer, stripe_subscription_id: obj.id });
     } else if (event.type === "customer.subscription.deleted") {
-      const userId = obj.metadata?.user_id;
+      const userId = obj.metadata?.user_id || await findUserByCustomer(obj.customer);
       if (userId) await setPlan(userId, { plan: "free", expires_at: null });
     }
   } catch (e) {

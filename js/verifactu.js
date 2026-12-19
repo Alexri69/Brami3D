@@ -8,7 +8,7 @@
 //  REGISTRO FISCAL (RD 1007/2023 — modo No-Verifactu)
 //  Hash SHA-256 encadenado entre registros, eventos inmutables.
 // ═══════════════════════════════════════════════
-const SIF_VERSION='1.0.0';
+const SIF_VERSION='1.0.1';
 const MODALIDAD_FACTURACION='no-verifactu';
 
 async function sha256Hex(str){
@@ -17,12 +17,35 @@ async function sha256Hex(str){
   return Array.from(new Uint8Array(hash)).map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 
+// ClaveTipoFacturaType oficial AEAT (Orden HAC/1177/2024 / RD 1619/2012):
+//  · F1 = Factura ordinaria (destinatario identificado con NIF)
+//  · F2 = Factura simplificada / tique (destinatario sin NIF)
+//  · R1 = Factura rectificativa ordinaria (con NIF del destinatario)
+//  · R5 = Factura rectificativa en facturas simplificadas (sin NIF del destinatario)
+//  · ANULACION = Registro de anulación (no es un TipoFactura de alta)
+function tipoFacturaAEAT(r){
+  const conNif=Boolean(String(r&&r.receptor_nif||'').trim());
+  if(r&&r.tipo==='anulacion') return 'ANULACION';
+  if(r&&r.tipo==='rectificativa') return conNif?'R1':'R5';
+  return conNif?'F1':'F2';
+}
+
+// Código numérico ImpuestoType oficial AEAT (Orden HAC/1177/2024):
+//  · 01 = IVA · 02 = IPSI (Ceuta/Melilla) · 03 = IGIC (Canarias) · 05 = Otros
+function codigoImpuestoAEAT(nombre){
+  const n=String(nombre||'').trim().toUpperCase();
+  if(/\bIGIC\b/.test(n)) return '03';
+  if(/\bIPSI\b/.test(n)) return '02';
+  if(!n||/\b(IVA|VAT|RECARGO)\b/.test(n)) return '01';
+  return '05';
+}
+
 // Formato canónico inspirado en la Orden HAC/1177/2024 (Anexo II). Campos
 // separados por '&', fechas en DD-MM-YYYY, importes con 2 decimales. El hash
 // del registro anterior entra como 'Huella' para formar la cadena.
 function canonicalRegistroString(r){
   const fmtFecha=s=>{ if(!s)return ''; const [y,m,d]=s.split('-'); return `${d}-${m}-${y}`; };
-  const tipoCod=r.tipo==='rectificativa'?'R1':(r.tipo==='anulacion'?'F2':'F1');
+  const tipoCod=tipoFacturaAEAT(r);
   return [
     `IDEmisorFactura=${r.emisor_nif||''}`,
     `NumSerieFactura=${r.factura_num||''}`,
@@ -297,10 +320,15 @@ async function exportarRegistrosXML(){
     xml+=`    <sf:TotalEventos>${evts.length}</sf:TotalEventos>\n`;
     xml+=`  </sf:Cabecera>\n`;
 
+    const altas=regs.filter(r=>r.tipo!=='anulacion');
+    const bajas=regs.filter(r=>r.tipo==='anulacion');
+
     xml+=`  <sf:RegistroFacturacionAlta>\n`;
-    regs.forEach((r,i)=>{
-      const tipoCod=r.tipo==='rectificativa'?'R1':(r.tipo==='anulacion'?'F2':'F1');
-      const esPrimero=i===0;
+    altas.forEach((r)=>{
+      const idx=regs.indexOf(r);
+      const tipoCod=tipoFacturaAEAT(r);
+      const conNif=Boolean(String(r.receptor_nif||'').trim());
+      const esPrimero=idx===0;
       xml+=`    <sf:Registro>\n`;
       xml+=`      <sf:IDFactura>\n`;
       xml+=`        <sf:IDEmisorFactura>${xmlEsc(r.emisor_nif)}</sf:IDEmisorFactura>\n`;
@@ -309,18 +337,21 @@ async function exportarRegistrosXML(){
       xml+=`      </sf:IDFactura>\n`;
       xml+=`      <sf:NombreRazonEmisor>${xmlEsc(r.emisor_nombre)}</sf:NombreRazonEmisor>\n`;
       xml+=`      <sf:TipoFactura>${tipoCod}</sf:TipoFactura>\n`;
-      if(r.receptor_nif||r.receptor_nombre){
+      if(tipoCod==='R1'||tipoCod==='R5'){
+        xml+=`      <sf:TipoRectificativa>I</sf:TipoRectificativa>\n`;
+      }
+      if(conNif){
         xml+=`      <sf:Destinatario>\n`;
-        xml+=`        <sf:NombreRazon>${xmlEsc(r.receptor_nombre||'')}</sf:NombreRazon>\n`;
-        if(r.receptor_nif) xml+=`        <sf:NIF>${xmlEsc(r.receptor_nif)}</sf:NIF>\n`;
+        xml+=`        <sf:NombreRazon>${xmlEsc(r.receptor_nombre||r.receptor_nif)}</sf:NombreRazon>\n`;
+        xml+=`        <sf:NIF>${xmlEsc(String(r.receptor_nif).trim())}</sf:NIF>\n`;
         xml+=`      </sf:Destinatario>\n`;
       }
-      // Un detalle por impuesto: la cuota registrada suma IVA + 2º impuesto
-      // (recargo…), así que se reparte para que base × tipo cuadre en cada línea.
+      // Un detalle por impuesto: la cuota registrada suma impuesto principal + 2º
+      // impuesto (recargo…), y <sf:Impuesto> lleva el código oficial 01/02/03/05.
       xml+=`      <sf:Desglose>\n`;
       desgloseImpuestos(r).forEach(d=>{
         xml+=`        <sf:DetalleDesglose>\n`;
-        xml+=`          <sf:Impuesto>${xmlEsc(d.nombre)}</sf:Impuesto>\n`;
+        xml+=`          <sf:Impuesto>${codigoImpuestoAEAT(d.nombre)}</sf:Impuesto>\n`;
         xml+=`          <sf:BaseImponibleOimporteNoSujeto>${Number(r.base_imponible||0).toFixed(2)}</sf:BaseImponibleOimporteNoSujeto>\n`;
         xml+=`          <sf:TipoImpositivo>${d.tipo.toFixed(2)}</sf:TipoImpositivo>\n`;
         xml+=`          <sf:CuotaRepercutida>${d.cuota.toFixed(2)}</sf:CuotaRepercutida>\n`;
@@ -333,7 +364,7 @@ async function exportarRegistrosXML(){
       if(esPrimero){
         xml+=`        <sf:PrimerRegistro>S</sf:PrimerRegistro>\n`;
       } else {
-        const prev=regs[i-1];
+        const prev=regs[idx-1];
         xml+=`        <sf:RegistroAnterior>\n`;
         xml+=`          <sf:IDEmisorFactura>${xmlEsc(prev.emisor_nif)}</sf:IDEmisorFactura>\n`;
         xml+=`          <sf:NumSerieFactura>${xmlEsc(prev.factura_num)}</sf:NumSerieFactura>\n`;
@@ -354,6 +385,44 @@ async function exportarRegistrosXML(){
       xml+=`    </sf:Registro>\n`;
     });
     xml+=`  </sf:RegistroFacturacionAlta>\n`;
+
+    if(bajas.length){
+      xml+=`  <sf:RegistroFacturacionAnulacion>\n`;
+      bajas.forEach(r=>{
+        const idx=regs.indexOf(r);
+        const esPrimero=idx===0;
+        xml+=`    <sf:Registro>\n`;
+        xml+=`      <sf:IDFactura>\n`;
+        xml+=`        <sf:IDEmisorFacturaAnulada>${xmlEsc(r.emisor_nif)}</sf:IDEmisorFacturaAnulada>\n`;
+        xml+=`        <sf:NumSerieFacturaAnulada>${xmlEsc(r.factura_num)}</sf:NumSerieFacturaAnulada>\n`;
+        xml+=`        <sf:FechaExpedicionFacturaAnulada>${fechaAEAT(r.factura_fecha)}</sf:FechaExpedicionFacturaAnulada>\n`;
+        xml+=`      </sf:IDFactura>\n`;
+        xml+=`      <sf:Encadenamiento>\n`;
+        if(esPrimero){
+          xml+=`        <sf:PrimerRegistro>S</sf:PrimerRegistro>\n`;
+        } else {
+          const prev=regs[idx-1];
+          xml+=`        <sf:RegistroAnterior>\n`;
+          xml+=`          <sf:IDEmisorFactura>${xmlEsc(prev.emisor_nif)}</sf:IDEmisorFactura>\n`;
+          xml+=`          <sf:NumSerieFactura>${xmlEsc(prev.factura_num)}</sf:NumSerieFactura>\n`;
+          xml+=`          <sf:FechaExpedicionFactura>${fechaAEAT(prev.factura_fecha)}</sf:FechaExpedicionFactura>\n`;
+          xml+=`          <sf:Huella>${xmlEsc(prev.hash)}</sf:Huella>\n`;
+          xml+=`        </sf:RegistroAnterior>\n`;
+        }
+        xml+=`      </sf:Encadenamiento>\n`;
+        xml+=`      <sf:SistemaInformatico>\n`;
+        xml+=`        <sf:NombreSistemaInformatico>${xmlEsc(r.sif_nombre||'Brami3D')}</sf:NombreSistemaInformatico>\n`;
+        xml+=`        <sf:IdSistemaInformatico>B3D</sf:IdSistemaInformatico>\n`;
+        xml+=`        <sf:Version>${xmlEsc(r.sif_version||SIF_VERSION)}</sf:Version>\n`;
+        xml+=`        <sf:NumeroInstalacion>${xmlEsc(r.sif_id||CU.id)}</sf:NumeroInstalacion>\n`;
+        xml+=`      </sf:SistemaInformatico>\n`;
+        xml+=`      <sf:FechaHoraHusoGenRegistro>${xmlEsc(r.ts_emision)}</sf:FechaHoraHusoGenRegistro>\n`;
+        xml+=`      <sf:TipoHuella>01</sf:TipoHuella>\n`;
+        xml+=`      <sf:Huella>${xmlEsc(r.hash)}</sf:Huella>\n`;
+        xml+=`    </sf:Registro>\n`;
+      });
+      xml+=`  </sf:RegistroFacturacionAnulacion>\n`;
+    }
 
     xml+=`  <sf:EventosSIF>\n`;
     evts.forEach((ev,i)=>{
@@ -396,4 +465,35 @@ async function exportarRegistrosXML(){
     console.error('exportarRegistrosXML',e);
     showToast('Error en exportación: '+(e.message||e),'err',5000);
   }
+}
+
+// Declaración responsable del SIF (art. 13 RD 1007/2023 y art. 15 Orden HAC/1177/2024).
+// Debe ser accesible desde el propio sistema informático en lugar visible.
+function mostrarDeclaracionResponsableSIF(){
+  if(typeof openModal!=='function'||typeof msh!=='function') return;
+  const html=`
+    <div style="font-size:13px;color:var(--text3);line-height:1.65;max-height:68vh;overflow-y:auto;padding-right:4px">
+      <div style="background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.28);border-radius:10px;padding:12px 14px;margin-bottom:14px;color:var(--text2);font-size:12.5px">
+        Documento informativo exigido por el artículo 13 del Real Decreto 1007/2023, de 5 de diciembre, y el artículo 15 de la Orden HAC/1177/2024, de 17 de octubre.
+      </div>
+      <p style="margin:0 0 10px"><b style="color:var(--text2)">1. Sistema informático de facturación (SIF)</b><br>
+      Nombre comercial: <b>Brami3D</b> · Código identificador: <b>B3D</b> · Versión vigente: <b>${esc(SIF_VERSION)}</b><br>
+      Arquitectura: aplicación web progresiva (PWA) multi-taller en la nube (Unión Europea — Irlanda, <code>eu-west-1</code>), accesible en <code>https://app.brami3d.app</code>.</p>
+      <p style="margin:0 0 10px"><b style="color:var(--text2)">2. Productor del sistema</b><br>
+      Titular: <b>Alesander Rivero Dorta</b> · NIF: <b>43807041E</b><br>
+      Localidad: Santa Cruz de Tenerife (España) · Contacto: <code>brami3d@gmail.com</code> · Web: <code>https://brami3d.app</code></p>
+      <p style="margin:0 0 10px"><b style="color:var(--text2)">3. Modalidad y cumplimiento técnico</b><br>
+      Este sistema opera en modalidad <b>No VeriFactu</b> (conservación íntegra de los registros en el sistema a disposición de la Administración Tributaria, sin remisión automática en línea) y garantiza para la versión indicada:</p>
+      <ul style="margin:0 0 12px;padding-left:18px">
+        <li>Integridad e inalterabilidad mediante huella digital <b>SHA-256</b> encadenada con el registro anterior e índice único anticolisión.</li>
+        <li>Inmutabilidad en base de datos (bloqueo de modificación y borrado de registros de facturación y registro encadenado de eventos del SIF).</li>
+        <li>Trazabilidad cronológica con marca temporal ISO-8601 UTC, código QR tributario de cotejo y exportación en formato XML conforme al esquema de suministro.</li>
+        <li>Corrección exclusivamente mediante facturas rectificativas encadenadas, sin alteración de las facturas emitidas.</li>
+      </ul>
+      <p style="margin:0;color:var(--text4);font-size:12px">En Santa Cruz de Tenerife · Versión del SIF cubierta por esta declaración: <b>Brami3D v${esc(SIF_VERSION)}</b>.</p>
+    </div>
+    <div style="text-align:right;margin-top:14px">
+      <button class="btn-secondary" onclick="closeModal()">Cerrar</button>
+    </div>`;
+  openModal(msh('📜 Declaración responsable del SIF',html));
 }

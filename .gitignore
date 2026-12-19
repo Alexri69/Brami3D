@@ -19,6 +19,7 @@ ffmpeg.zip
 .env
 .env.local
 .env.*.local
+.mcp.json
 
 # Binarios y cache (re-descargables, jamás al repo)
 scripts/ffmpeg.exe

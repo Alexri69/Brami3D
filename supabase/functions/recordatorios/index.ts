@@ -107,7 +107,8 @@ Deno.serve(async (req) => {
       if (!ur.ok) continue;
       const user = await ur.json();
       const to = user?.email;
-      if (!to) continue;
+      if (!to || String(to).toLowerCase().endsWith("@deleted.brami3d.app")) continue;
+      if (user?.banned_until && new Date(user.banned_until).getTime() > Date.now()) continue;
 
       const mon = (cfgBy[uid]?.moneda) || "€";
       const empresa = cfgBy[uid]?.empresa || "tu taller";
