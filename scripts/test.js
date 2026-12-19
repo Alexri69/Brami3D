@@ -65,6 +65,15 @@ const code = [
   'var CU = null;',
   'var _plan = {};',
   'var _cache = { filamentos: [], impresoras: [], pedidos: [] };',
+  'var LANG = "es";',
+  `var I18N = { es: {
+    'pdf.deposit':'Se abonará el 50% del importe ({v}) a la aceptación del pedido y el resto a la entrega.',
+    'pdf.depositPct':'Se abonará el {pct}% del importe ({v}) a la aceptación del pedido y el resto a la entrega.',
+    'pdf.deposit100':'Se abonará el 100% del importe ({v}) a la aceptación del pedido.',
+    'pdf.deposit0':'El importe total ({v}) se abonará a la entrega del pedido.',
+    'pdf.validity':'Presupuesto válido durante {d} días.'
+  } };`,
+  extractFunction('t'),
   extractConstLine('ADMIN_EMAILS'),
   extractConstLine('isoDate'),
   extractFunction('calcLineasTotals'),
@@ -81,6 +90,7 @@ const code = [
   extractFunction('qrAEATUrl'),
   extractFunction('desgloseImpuestos'),
   extractFunction('precioCongelado'),
+  extractFunction('textoCondicionesPago'),
   extractConstLine('DENSIDADES'),
   extractFunction('normalizarMaterial'),
   extractFunction('densidadMaterial'),
@@ -183,6 +193,26 @@ test('calcOrderCosts: coste eléctrico usa el consumo de la impresora asignada',
   ctx._cache.impresoras = [{ id: 'i1', consumoW: 400 }];
   const c = ctx.calcOrderCosts({ peso: 0, tiempoImpresion: 10, impresoraId: 'i1' }, CFG);
   approx(c.ec, 0.8);          // 10 h × 0.4 kW × 0.20
+  approx(c.wc, 0);
+});
+
+test('calcOrderCosts: suma amortización por hora (costeHora) de la impresora asignada', () => {
+  ctx._cache.impresoras = [{ id: 'x1c', consumoW: 350, costeHora: 0.40 }];
+  const c = ctx.calcOrderCosts({ peso: 100, tiempoImpresion: 5, impresoraId: 'x1c' }, CFG);
+  approx(c.mc, 5);            // 100 g × 0.05
+  approx(c.ec, 0.35);         // 5 h × 0.35 kW × 0.20
+  approx(c.wc, 2.0);          // 5 h × 0.40 €/h
+  approx(c.tc, 7.35);         // 5 + 0.35 + 2.0
+  approx(c.fp, 11.03);        // 7.35 × 1.5 = 11.025 → 11.03
+  ctx._cache.impresoras = [];
+});
+
+test('textoCondicionesPago: 50%, 100%, a la entrega, validez y texto personalizado', () => {
+  assert.match(ctx.textoCondicionesPago(40, { moneda: '€', anticipoPct: 50, validezDias: 15 }), /50%.*20\.00 €.*15 días/);
+  assert.match(ctx.textoCondicionesPago(25, { moneda: '€', anticipoPct: 100, validezDias: 0 }), /100%.*25\.00 €/);
+  assert.match(ctx.textoCondicionesPago(35, { moneda: '€', anticipoPct: 0, validezDias: 0 }), /35\.00 €.*a la entrega/);
+  assert.match(ctx.textoCondicionesPago(100, { moneda: '€', anticipoPct: 30, validezDias: 0 }), /30%.*30\.00 €/);
+  assert.equal(ctx.textoCondicionesPago(50, { condicionesPago: 'Pago por Bizum al recoger.' }), 'Pago por Bizum al recoger.');
 });
 
 // ── canonicalRegistroString / tipoFacturaAEAT / codigoImpuestoAEAT ──────────

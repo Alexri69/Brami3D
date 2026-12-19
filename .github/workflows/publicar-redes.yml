@@ -1,12 +1,14 @@
 name: Publicar en redes (Brami3D)
 
-# Publica automaticamente los posts de social/plan.json cuya fecha sea hoy.
-# - Cron: cada dia a las 17:00 UTC (~19:00 hora de Espana en verano).
+# Publica automaticamente los posts de social/plan.json cuya fecha sea hoy (o anterior).
+# - Cron: cada dia a las 19:23 UTC (hora punta de tarde-noche en Canarias; minuto :23
+#   fuera de :00/:30 para evitar los atascos de cola de GitHub Actions).
+# - Opcional: disparo exacto a las 19:30 UTC desde Supabase pg_cron (ver sql/033).
 # - Manual: pestana Actions -> "Run workflow" (opcional: un id concreto para probar).
 
 on:
   schedule:
-    - cron: "0 17 * * *"
+    - cron: "23 19 * * *"
   workflow_dispatch:
     inputs:
       id:

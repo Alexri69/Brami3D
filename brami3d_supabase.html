@@ -978,7 +978,9 @@ let _lastSyncAt = 0;     // timestamp del último loadAll OK (throttle de resume
 let _hasAnticipo = false; // ¿existe la columna pedidos.anticipo? (migración sql/009)
 let _hasShare = false;    // ¿existen las columnas de aceptación pública? (migración sql/010)
 let _hasMant = false;     // ¿existen las columnas de mantenimiento de impresoras? (migración sql/018)
+let _hasCosteHora = false; // ¿existe impresoras.coste_hora (amortización €/h)? (migración sql/032)
 let _hasWeb = false;      // ¿existe config.web (web del taller en el enlace público)? (migración sql/028)
+let _hasCondPago = false; // ¿existen config.anticipo_pct / validez_dias / condiciones_pago? (migración sql/032)
 let _hasStockDesc = false; // ¿existe pedidos.stock_descontado? (migración sql/021)
 const MANT_DEFAULT = 250; // horas por defecto entre mantenimientos
 
@@ -1881,6 +1883,7 @@ function _unmapForDb(table, r){
     case 'impresoras': {
       const o={id:r.id,user_id:CU.id,nombre:r.nombre,modelo:r.modelo,estado:r.estado,horas_uso:r.horasUso??r.horas_uso,desgaste:r.desgaste,consumo_w:r.consumoW??r.consumo_w??0};
       if(_hasMant){ o.mantenimiento_cada=r.mantenimientoCada??r.mantenimiento_cada??MANT_DEFAULT; o.ultimo_mant_h=r.ultimoMantH??r.ultimo_mant_h??0; }
+      if(_hasCosteHora){ o.coste_hora=r.costeHora??r.coste_hora??0; }
       return o;
     }
     case 'filamentos': return {id:r.id,user_id:CU.id,tipo:r.tipo,marca:r.marca,color:r.color,peso_restante:r.pesoRestante??r.peso_restante,precio_por_kg:r.precioPorKg??r.precio_por_kg};
@@ -1899,7 +1902,12 @@ function _unmapCfgForDb(c){
     moneda:c.moneda, empresa:c.empresa, telefono:c.telefono, email:c.email, nif:c.nif, direccion:c.direccion, logo:c.logo,
     tipo_iva:c.tipoIva??c.tipo_iva, nombre_impuesto:c.nombreImpuesto??c.nombre_impuesto, tipo_iva2:c.tipoIva2??c.tipo_iva2, nombre_impuesto2:c.nombreImpuesto2??c.nombre_impuesto2,
     formato_fecha:c.formatoFecha??c.formato_fecha, separador_decimal:c.separadorDecimal??c.separador_decimal, prefijo_presupuesto:c.prefijoPres??c.prefijo_presupuesto, prefijo_factura:c.prefijoFact??c.prefijo_factura,
-    ...(_hasWeb && c.web!==undefined ? {web:c.web||''} : {})
+    ...(_hasWeb && c.web!==undefined ? {web:c.web||''} : {}),
+    ...(_hasCondPago ? {
+      anticipo_pct:c.anticipoPct??c.anticipo_pct??50,
+      validez_dias:c.validezDias??c.validez_dias??15,
+      condiciones_pago:c.condicionesPago??c.condiciones_pago??''
+    } : {})
   };
 }
 
@@ -2241,15 +2249,21 @@ async function loadAll(silent=false){
   }
 
   _cache.impresoras = mapImpresoras(im.data||[]);
-  if(im.data && im.data.length){ _hasMant = ('mantenimiento_cada' in im.data[0]); }
-  else { try { const {error}=await sb.from('impresoras').select('mantenimiento_cada').limit(1); _hasMant=!error; } catch(_){ _hasMant=false; } }
+  if(im.data && im.data.length){ _hasMant = ('mantenimiento_cada' in im.data[0]); _hasCosteHora = ('coste_hora' in im.data[0]); }
+  else {
+    try { const {error}=await sb.from('impresoras').select('mantenimiento_cada').limit(1); _hasMant=!error; } catch(_){ _hasMant=false; }
+    try { const {error}=await sb.from('impresoras').select('coste_hora').limit(1); _hasCosteHora=!error; } catch(_){ _hasCosteHora=false; }
+  }
   _cache.filamentos = mapFilamentos(fi.data||[]);
   _cache.piezas     = mapPiezas(pz.data||[]);
   _cache.archivos   = ar.data||[];
   _cache.gastos     = gs.data||[];
-  _cache.cfg        = cfg.data ? mapCfg(cfg.data) : {costePorGramo:0.03,costePorHora:0.15,margen:30,moneda:'€',empresa:'',telefono:'',email:'',tipoIva:0,nombreImpuesto:'IVA'};
-  if(cfg.data){ _hasWeb = ('web' in cfg.data); }
-  else { try { const {error}=await sb.from('config').select('web').limit(1); _hasWeb=!error; } catch(_){ _hasWeb=false; } }
+  _cache.cfg        = cfg.data ? mapCfg(cfg.data) : {costePorGramo:0.03,costePorHora:0.15,margen:30,moneda:'€',empresa:'',telefono:'',email:'',tipoIva:0,nombreImpuesto:'IVA',anticipoPct:50,validezDias:15,condicionesPago:''};
+  if(cfg.data){ _hasWeb = ('web' in cfg.data); _hasCondPago = ('anticipo_pct' in cfg.data); }
+  else {
+    try { const {error}=await sb.from('config').select('web').limit(1); _hasWeb=!error; } catch(_){ _hasWeb=false; }
+    try { const {error}=await sb.from('config').select('anticipo_pct').limit(1); _hasCondPago=!error; } catch(_){ _hasCondPago=false; }
+  }
 
   // Resolver plan: whitelist admin > row de user_plans > default free.
   // Si la tabla aún no existe (SQL no aplicado) cae a default gracias al catch de arriba.
@@ -2312,6 +2326,7 @@ function mapImpresoras(rows){ return rows.map(r=>({
   id:r.id,nombre:r.nombre,modelo:r.modelo,estado:r.estado,
   horasUso:r.horas_uso,desgaste:r.desgaste,
   consumoW:r.consumo_w||0,
+  costeHora:parseFloat(r.coste_hora)||0,
   mantenimientoCada:r.mantenimiento_cada??MANT_DEFAULT, ultimoMantH:r.ultimo_mant_h??0
 }));}
 
@@ -2329,6 +2344,9 @@ function mapCfg(r){ return {
   costePorGramo:r.coste_por_gramo,costePorHora:r.coste_por_hora,
   margen:r.margen,moneda:r.moneda,empresa:r.empresa,telefono:r.telefono,email:r.email,
   nif:r.nif||'', direccion:r.direccion||'', logo:r.logo||'', web:r.web||'',
+  anticipoPct:r.anticipo_pct!=null?Number(r.anticipo_pct):50,
+  validezDias:r.validez_dias!=null?Number(r.validez_dias):15,
+  condicionesPago:r.condiciones_pago||'',
   tipoIva:Number(r.tipo_iva||0), nombreImpuesto:r.nombre_impuesto||'IVA',
   tipoIva2:Number(r.tipo_iva2||0), nombreImpuesto2:r.nombre_impuesto2||'',
   formatoFecha:r.formato_fecha||'DD/MM/YYYY',
@@ -3215,19 +3233,21 @@ function calcOrderCosts(order,cfg){
   } else {
     mc=(parseFloat(order.peso)||0)*(parseFloat(cfg.costePorGramo)||0.03);
   }
-  // Coste eléctrico correcto: kW × horas × €/kWh
-  // cfg.costePorHora = precio del kWh en €
-  // Usamos consumoW de la impresora si está disponible en las lineas, si no usamos valor medio
+  // Coste eléctrico (kW × horas × €/kWh) + amortización/desgaste de máquina (horas × €/h)
   let consumoKW = 0.2; // 200W por defecto si no hay impresora asignada
+  let costeHoraMaq = 0;
   const impresora = _cache.impresoras.find(i=>i.id===order.impresoraId);
-  if(impresora && parseFloat(impresora.consumoW)>0){
-    consumoKW = parseFloat(impresora.consumoW)/1000;
+  if(impresora){
+    if(parseFloat(impresora.consumoW)>0) consumoKW = parseFloat(impresora.consumoW)/1000;
+    if(parseFloat(impresora.costeHora)>0) costeHoraMaq = parseFloat(impresora.costeHora);
   }
+  const horas = parseFloat(order.tiempoImpresion)||0;
   const kwhPrice = parseFloat(cfg.costePorHora)||0.15;
-  const ec = (parseFloat(order.tiempoImpresion)||0) * consumoKW * kwhPrice;
+  const ec = horas * consumoKW * kwhPrice;
+  const wc = horas * costeHoraMaq;
   const pp=parseFloat(order.costePostprocesado||0);
   const pd=parseFloat(order.costeDiseno||0);
-  const tc=mc+ec+pp+pd;
+  const tc=mc+ec+wc+pp+pd;
   let fp;
   if(order.precioFinal!=null&&order.precioFinal!=='') fp=parseFloat(order.precioFinal);
   // Presupuesto aceptado por el cliente desde el enlace: manda el precio aceptado.
@@ -3235,8 +3255,25 @@ function calcOrderCosts(order,cfg){
   else if(order.gananciaManual!=null&&order.gananciaManual!=='') fp=tc+parseFloat(order.gananciaManual);
   else fp=tc*(1+(parseFloat(cfg.margen)||30)/100);
   // Redondear a céntimos: los totales deben cuadrar con lo que se muestra en cada fila
-  fp=Math.round((fp+Number.EPSILON)*100)/100;
-  return{mc,ec,pp,pd,tc,fp,profit:fp-tc};
+  fp=Math.round((fp+1e-9)*100)/100;
+  return{mc,ec,wc,pp,pd,tc,fp,profit:fp-tc};
+}
+
+// Texto de condiciones de pago de un presupuesto según la configuración del taller.
+function textoCondicionesPago(importeTotal, cfg){
+  const mon=(cfg&&cfg.moneda)||'€';
+  const tot=Number(importeTotal||0);
+  const custom=String((cfg&&cfg.condicionesPago)||'').trim();
+  if(custom) return custom;
+  const pct=(cfg&&cfg.anticipoPct!=null&&cfg.anticipoPct!=='')?Number(cfg.anticipoPct):50;
+  const dias=(cfg&&cfg.validezDias!=null&&cfg.validezDias!=='')?Number(cfg.validezDias):0;
+  let txt;
+  if(pct>=100) txt=t('pdf.deposit100',{v:tot.toFixed(2)+' '+mon});
+  else if(pct<=0) txt=t('pdf.deposit0',{v:tot.toFixed(2)+' '+mon});
+  else if(pct===50) txt=t('pdf.deposit',{v:(tot/2).toFixed(2)+' '+mon});
+  else txt=t('pdf.depositPct',{pct,v:(tot*pct/100).toFixed(2)+' '+mon});
+  if(dias>0) txt+=' '+t('pdf.validity',{d:dias});
+  return txt;
 }
 
 // ═══════════════════════════════════════════════
@@ -3400,10 +3437,10 @@ function buildPresupuestoPdf(id){
   doc.text(`${c.fp.toFixed(2)} ${mon}`, ML+W-8, y+13, {align:'right'});
   y+=26;
 
-  // ── Condiciones de pago: 50% a la aceptación del pedido ──
+  // ── Condiciones de pago configurables del taller ──
   {
     doc.setFont('helvetica','normal'); doc.setFontSize(9.5); // medir con la letra final
-    const dl=doc.splitTextToSize(t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon}), W-10);
+    const dl=doc.splitTextToSize(textoCondicionesPago(c.fp,cfg), W-10);
     const dh=10+dl.length*4;
     checkPage(dh+4);
     doc.setFillColor(255,251,235); doc.setDrawColor(253,230,138); doc.setLineWidth(0.3);
@@ -3472,7 +3509,7 @@ Te envío el presupuesto para tu pedido:
 📋 *${o.proyecto}*
 💰 *Precio total: ${c.fp.toFixed(2)} ${mon}*${o.presNum?'\n🔢 Presupuesto Nº: '+o.presNum:''}
 
-💳 ${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}
+💳 ${textoCondicionesPago(c.fp,cfg)}
 
 _¿Tienes alguna pregunta? Estoy a tu disposición._`;
 
@@ -3824,7 +3861,7 @@ async function _sendViaEdge(built,{to,subject,text}){
         to, subject, text, lang:LANG,
         fromName:(cfg.empresa||'').trim()||'Brami3D',
         replyTo:(cfg.email||'').trim()||undefined,
-        filename:built.filename, pdfBase64
+        filename:built?built.filename:undefined, pdfBase64:pdfBase64||undefined
       })
     });
     j=await r.json().catch(()=>({}));
@@ -3863,7 +3900,7 @@ async function sendPresupuestoEmail(id){
   let built; try{ built=buildPresupuestoPdf(id); }catch(e){ showToast(e.message,'err',5000); return; } if(!built) return;
   const subject=t('email.subjQuote',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
-  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${textoCondicionesPago(c.fp,cfg)}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
@@ -3878,7 +3915,7 @@ async function recordarPresupuesto(id){
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
   const langQ=LANG==='en'?'&lang=en':'';
   const linkLine=(o.shareToken&&_hasShare)?'\n'+t('email.reminderLink',{url:location.origin+'/p.html?t='+o.shareToken+langQ}):'';
-  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${t('pdf.deposit',{v:(c.fp/2).toFixed(2)+' '+mon})}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${textoCondicionesPago(c.fp,cfg)}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
@@ -3906,6 +3943,59 @@ async function sharePresupuestoLink(id){
       ${ph?`<button onclick="closeModal();window.open('${waUrl.replace(/'/g,"\\'")}','_blank')" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;background:rgba(37,211,102,.12);border:1.5px solid rgba(37,211,102,.3);border-radius:12px;color:#25d366;font-size:14px;font-weight:700">${t('share.openWa')}</button>`:''}
       <button onclick="closeModal()" style="padding:10px;background:transparent;border:1px solid var(--border);border-radius:10px;color:var(--text4);font-size:13px">${t('common.close')}</button>
     </div>`));
+}
+
+// Aviso en 1 toque cuando un pedido pasa a "terminado" (WhatsApp, Email o copiar).
+function avisarPedidoTerminado(id){
+  const o=_cache.pedidos.find(x=>x.id===id); if(!o) return;
+  const cfg=_cache.cfg||{};
+  const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{};
+  const c=calcOrderCosts(o,cfg);
+  const mon=cfg.moneda||'€';
+  const ant=parseFloat(o.anticipo)||0;
+  const pend=Math.max(0,(c.fp||0)-ant);
+  const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
+  const lineaPago=o.cobrado
+    ? t('ped.readyPaid')
+    : (ant>0
+        ? t('ped.readyBalance',{pend:pend.toFixed(2)+' '+mon,ant:ant.toFixed(2)+' '+mon})
+        : t('ped.readyTotal',{tot:(c.fp||0).toFixed(2)+' '+mon}));
+  const langQ=LANG==='en'?'&lang=en':'';
+  const lineaTrack=(o.shareToken&&_hasShare)
+    ? '\n'+t('ped.readyTrack',{url:location.origin+'/p.html?t='+o.shareToken+langQ})
+    : '';
+  const msg=`${saludo} 👋\n\n${t('ped.readyIntro',{p:o.proyecto})}\n${lineaPago}${lineaTrack}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  let ph=(cl.telefono||'').replace(/[^\d+]/g,'');
+  if(ph&&!ph.startsWith('+')){ph=ph.startsWith('34')?'+'+ph:'+34'+ph;}
+  openModal(msh(t('ped.readyTitle'),`
+    <div style="display:flex;flex-direction:column;gap:12px;padding:4px 0">
+      <div style="font-size:13px;color:var(--text4);line-height:1.5">${t('ped.readyHint')}</div>
+      <textarea id="ready-msg-txt" rows="7" style="width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg4);color:var(--text2);font-size:13px;line-height:1.5;font-family:inherit">${esc(msg)}</textarea>
+      ${ph?`<button class="btn-primary" style="justify-content:center;background:#16a34a" onclick="_enviarAvisoListoWA('${esc(ph)}')">${t('share.openWa')}</button>`:''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="ready-email-to" type="email" value="${esc(cl.email||'')}" placeholder="cliente@email.com" style="flex:1;min-width:170px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg4);color:var(--text2);font-size:13px">
+        <button class="btn-secondary" id="ready-email-btn" onclick="_enviarAvisoListoEmail('${esc(o.id)}')">${t('ped.readySendEmail')}</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn-secondary" style="flex:1;justify-content:center" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('ready-msg-txt').value);showToast(t('ped.readyCopied'),'ok')">${t('ped.readyCopy')}</button>
+        <button class="btn-secondary" onclick="closeModal()">${t('common.close')}</button>
+      </div>
+    </div>`));
+}
+function _enviarAvisoListoWA(ph){
+  const txt=(document.getElementById('ready-msg-txt')||{}).value||'';
+  closeModal();
+  window.open('https://wa.me/'+ph.replace(/[^\d+]/g,'')+'?text='+encodeURIComponent(txt),'_blank');
+}
+async function _enviarAvisoListoEmail(id){
+  const o=_cache.pedidos.find(x=>x.id===id); if(!o) return;
+  const to=((document.getElementById('ready-email-to')||{}).value||'').trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)){ showToast(t('email.invalidTo'),'err'); return; }
+  const text=((document.getElementById('ready-msg-txt')||{}).value||'').trim();
+  setLoading('ready-email-btn',true);
+  const ok=await _sendViaEdge(null,{to,subject:t('ped.readySubj',{p:o.proyecto}),text});
+  setLoading('ready-email-btn',false,t('ped.readySendEmail'));
+  if(ok) closeModal();
 }
 
 function sendFacturaEmail(id){ return _conFacturaLock(id, ()=>_sendFacturaEmail(id)); }
@@ -4912,7 +5002,7 @@ function pgImpresoras(){
     return `<article class="ent" style="--c:${est.color}">
 <div class="ent-hero"><span class="ent-ico" aria-hidden="true">🖨️</span><div class="ent-id"><div class="ent-nom">${esc(p.nombre)}</div><div class="ent-sub">${esc(p.modelo||'')}&nbsp;</div></div>${mkBadge(p.estado||'activa')}</div>
 ${mDue?`<div class="ent-aviso">🔧 ${t('imp.maintDue')}</div>`:''}${deg>80?`<div class="ent-aviso">⚠️ ${t('imp.wear')} ${round2(deg)}% · ${t('imp.needsReview')}</div>`:''}
-<div class="ent-stats"><div><span>${t('fx.hours')}</span><b>${round2(h)}</b></div><div><span>${t('fx.watts')}</span><b>${w||'—'}</b></div><div><span>${t('fx.lightH')}</span><b>${w?((w/1000)*kwh).toFixed(3)+'€':'—'}</b></div></div>
+<div class="ent-stats"><div><span>${t('fx.hours')}</span><b>${round2(h)}</b></div><div><span>${t('fx.watts')}</span><b>${w||'—'}</b></div><div><span>${t('fx.lightH')}</span><b>${w?((w/1000)*kwh).toFixed(3)+'€':'—'}</b></div>${p.costeHora>0?`<div><span>${t('fx.machH')}</span><b>${Number(p.costeHora).toFixed(2)}€</b></div>`:''}</div>
 <div class="fx-bar"><div class="fx-bar-h"><span>🔧 ${t('fx.wear')}</span><b style="color:${degCol}">${round2(deg)}%</b></div><div class="fx-track"><i style="width:${deg}%;background:${degCol}"></i></div></div>
 ${_hasMant?`<div class="fx-bar"><div class="fx-bar-h"><span>🛠️ ${t('imp.maint')}</span><b style="color:${mCol}">${round2(mHm)} / ${mCada} h</b></div><div class="fx-track"><i style="width:${mPct}%;background:${mCol}"></i></div></div>`:''}
 <div class="ent-acts"><button class="btn-primary sm grow" onclick="addPrintTime('${p.id}')">${t('imp.regUse')}</button>${_hasMant?`<button class="btn-secondary sm" title="${t('imp.mantBtn')}" aria-label="${t('imp.mantBtn')}" onclick="marcarMantenimiento('${p.id}')">🔧 ${t('imp.maint')}</button>`:''}<button class="btn-icon" onclick="editP('${p.id}')">✏️</button><button class="btn-icon" onclick="delP('${p.id}')">🗑️</button></div>
@@ -4967,14 +5057,18 @@ function impresoraFrm(x={}){
    +poSec('s-piezas','⏱️',t('fx.secUse'),t('fx.secUseHint'),
       `<div class="po-g3">${fld(t('imp.fHours'),'horasUso',x.horasUso||0,'number',{min:0})}${fld(t('imp.fWear'),'desgaste',x.desgaste||0,'number',{min:0,max:100})}${_hasMant?fld(t('imp.fMantCada'),'mantCada',x.mantenimientoCada??MANT_DEFAULT,'number',{min:0}):''}</div>`)
    +poSec('s-extras','⚡',t('fx.secPower'),t('fx.secPowerHint'),
-      `<div class="field"><label for="ff_consumoW">${t('imp.fConsumo')}</label><input id="ff_consumoW" name="consumoW" type="text" inputmode="decimal" value="${esc(x.consumoW||'')}" placeholder="Ej: 200"><div style="font-size:11px;color:var(--text4);margin-top:6px">${t('imp.consumoHint')}</div></div>`);
+      `<div class="grid2">
+        <div class="field"><label for="ff_consumoW">${t('imp.fConsumo')}</label><input id="ff_consumoW" name="consumoW" type="text" inputmode="decimal" value="${esc(x.consumoW||'')}" placeholder="Ej: 200"><div style="font-size:11px;color:var(--text4);margin-top:6px">${t('imp.consumoHint')}</div></div>
+        <div class="field"><label for="ff_costeHora">${t('imp.fCosteHora')}</label><input id="ff_costeHora" name="costeHora" type="text" inputmode="decimal" value="${esc(x.costeHora>0?x.costeHora:'')}" placeholder="Ej: 0.35"><div style="font-size:11px;color:var(--text4);margin-top:6px">${t('imp.costeHoraHint')}</div></div>
+      </div>`);
   const lateral=`<div class="fx-card" id="fx-lado"></div>`;
   return poLayout(principal,lateral,`saveP('${esc(x.id||'')}')`,'save-p-btn');
 }
 function impLadoHTML(x){
-  const d=gfd(['nombre','modelo','estado','horasUso','desgaste','consumoW','mantCada']);
+  const d=gfd(['nombre','modelo','estado','horasUso','desgaste','consumoW','costeHora','mantCada']);
   const est=IMP_ESTADOS.find(e=>e.value===d.estado)||IMP_ESTADOS[0];
   const kwh=parseFloat(_cache.cfg.costePorHora)||0.15, w=parseFloat(String(d.consumoW||'').replace(',','.'))||0;
+  const ch=parseFloat(String(d.costeHora||'').replace(',','.'))||0;
   const h=parseFloat(d.horasUso)||0, des=Math.min(100,Math.max(0,parseFloat(d.desgaste)||0));
   const desCol=des>70?'#ef4444':des>40?'#f59e0b':'#22c55e';
   let mant='';
@@ -4985,6 +5079,7 @@ function impLadoHTML(x){
   return `<div class="fx-hero" style="--c:${est.color}"><div class="fx-ico">🖨️</div><div class="fx-nom">${esc(d.nombre||t('imp.newTitle'))}</div><div class="fx-sub">${esc(d.modelo||'')}&nbsp;</div><span class="fx-badge">${t('st.'+est.value)}</span></div>
 <div class="fx-body">
 <div class="po-stats"><div class="po-stat"><span>${t('fx.hours')}</span><b>${Math.round(h)}</b></div><div class="po-stat"><span>${t('fx.watts')}</span><b>${w||'—'}</b></div><div class="po-stat"><span>${t('fx.lightH')}</span><b>${w?((w/1000)*kwh).toFixed(3)+'€':'—'}</b></div></div>
+${ch>0?`<div class="po-row"><span>${t('fx.machH')}</span><b>${ch.toFixed(2)} €</b></div>`:''}
 <div class="fx-bar"><div class="fx-bar-h"><span>${t('fx.wear')}</span><b style="color:${desCol}">${des}%</b></div><div class="fx-track"><i style="width:${des}%;background:${desCol}"></i></div></div>
 ${mant}
 </div>`;
@@ -5082,13 +5177,14 @@ function editPz(id){
 }
 
 async function saveP(id){
-  const d=gfd(['nombre','modelo','estado','horasUso','desgaste','consumoW','mantCada']);
+  const d=gfd(['nombre','modelo','estado','horasUso','desgaste','consumoW','costeHora','mantCada']);
   if(!d.nombre.trim()){showToast(t('common.nameReq'),'err');return;}
   // Validación numérica
   for(const [label,raw,opts] of [
     [t('imp.fHours'),d.horasUso,{min:0}],
     [t('imp.fWear'),d.desgaste,{min:0,max:100}],
-    [t('imp.fConsumo'),d.consumoW,{min:0}]
+    [t('imp.fConsumo'),d.consumoW,{min:0}],
+    [t('imp.fCosteHora'),d.costeHora,{min:0,max:500}]
   ]){
     const v=validateNum(label,raw,opts); if(!v.ok){showToast(v.error,'err');return;}
   }
@@ -5096,14 +5192,16 @@ async function saveP(id){
   const horasUso=numVal(d.horasUso,{min:0});
   const desgaste=numVal(d.desgaste,{min:0,max:100});
   const consumoW=numVal(d.consumoW,{min:0});
+  const costeHora=numVal(d.costeHora,{min:0});
   const prev=id?_cache.impresoras.find(i=>i.id===id):null;
   const mantenimientoCada=_hasMant?numVal(d.mantCada,{min:0})||MANT_DEFAULT:MANT_DEFAULT;
   const ultimoMantH=prev?(prev.ultimoMantH||0):0;
   const row={nombre:d.nombre,modelo:d.modelo,estado:d.estado,horas_uso:horasUso,desgaste:desgaste,consumo_w:consumoW};
   if(_hasMant){ row.mantenimiento_cada=mantenimientoCada; row.ultimo_mant_h=ultimoMantH; }
+  if(_hasCosteHora){ row.coste_hora=costeHora; }
   if(id)row.id=id;else row.id=uid();
   const ok=await dbSave('impresoras',row);
-  const mapped={id:row.id,nombre:d.nombre,modelo:d.modelo,estado:d.estado,horasUso:horasUso,desgaste:desgaste,consumoW:consumoW,mantenimientoCada,ultimoMantH};
+  const mapped={id:row.id,nombre:d.nombre,modelo:d.modelo,estado:d.estado,horasUso:horasUso,desgaste:desgaste,consumoW:consumoW,costeHora,mantenimientoCada,ultimoMantH};
   if(ok){if(id)_cache.impresoras=_cache.impresoras.map(i=>i.id===id?mapped:i);else _cache.impresoras.push(mapped);closeModal();render();refreshAlerts();showToast(t('common.saved'),'ok');}
 }
 
@@ -5484,6 +5582,7 @@ function pgPedidos(){
           +(_hasShare?'<button class="btn-icon" title="'+t('share.tShare')+'" onclick="sharePresupuestoLink(\''+o.id+'\')">🔗</button>':'')
           +'<button class="btn-icon" title="'+t('email.title')+'" onclick="sendPresupuestoEmail(\''+o.id+'\')">✉️</button>'
           +(!o.aceptado?'<button class="btn-icon" title="'+t('ped.tRecordar')+'" onclick="recordarPresupuesto(\''+o.id+'\')">🔔</button>':'')
+          +(o.estado==='terminado'?'<button class="btn-icon" title="'+t('ped.tAvisarListo')+'" onclick="avisarPedidoTerminado(\''+o.id+'\')" style="color:#34d399">📲</button>':'')
           +cobrarBtn)
         +factBtn
         +'<button class="btn-icon" title="'+t('ped.tDuplicar')+'" onclick="cloneO(\''+o.id+'\')">📋</button>'
@@ -5520,7 +5619,8 @@ function pgPedidos(){
         <button class="pa" onclick="sendWA('${o.id}')">💬 WA</button>
         ${_hasShare?`<button class="pa ico" onclick="sharePresupuestoLink('${o.id}')" title="${t('share.tShare')}" aria-label="${t('share.tShare')}">🔗</button>`:''}
         <button class="pa ico" onclick="sendPresupuestoEmail('${o.id}')" title="${t('email.title')}" aria-label="${t('email.title')}">✉️</button>
-        ${!o.aceptado?`<button class="pa ico" onclick="recordarPresupuesto('${o.id}')" title="${t('ped.tRecordar')}" aria-label="${t('ped.tRecordar')}">🔔</button>`:''}`}
+        ${!o.aceptado?`<button class="pa ico" onclick="recordarPresupuesto('${o.id}')" title="${t('ped.tRecordar')}" aria-label="${t('ped.tRecordar')}">🔔</button>`:''}
+        ${o.estado==='terminado'?`<button class="pa ok" onclick="avisarPedidoTerminado('${o.id}')" title="${t('ped.tAvisarListo')}">${t('ped.readyBtn')}</button>`:''}`}
         ${!o.cobrado
           ?`<button class="pa ok" onclick="marcarCobrado('${o.id}')">💰 ${t('dash.collect')}</button>`
           :`<button class="pa ok" onclick="genFactura('${o.id}')" aria-label="${t('ped.tVerFactura')}">🧾</button><button class="pa ok" onclick="sendFacturaWA('${o.id}')" title="${t('ped.tEnviarFactura')}" aria-label="${t('ped.tEnviarFactura')}">📤</button>`
@@ -5786,7 +5886,7 @@ function refreshCostPreview(){
   const consumoKW=imp&&parseFloat(imp.consumoW)>0?parseFloat(imp.consumoW)/1000:0.2;
   const ec=tiempoTotal*consumoKW*kwhPrice;
   const tc=mc+ec+pp+pd;let fp;if(pfStr!=='')fp=parseFloat(pfStr);else if(gm!=='')fp=tc+parseFloat(gm);else fp=tc*(1+(parseFloat(cfg.margen)||30)/100);
-  fp=Math.round((fp+Number.EPSILON)*100)/100;
+  fp=Math.round((fp+1e-9)*100)/100;
   const c={mc,ec,pp,pd,tc,fp,profit:fp-tc};
   const tp=$('total-peso');const tt=$('total-tiempo');const tpz=$('total-piezas');
   if(tp)tp.textContent=round2(pesoTotal)+'g';if(tt)tt.textContent=tiempoTotal.toFixed(2)+'h';if(tpz)tpz.textContent=_lineas.reduce((s,l)=>s+(parseInt(l.qty)||1),0);
@@ -5910,7 +6010,7 @@ function poResumenHTML(c){
   const eur=v=>(Math.round((v+Number.EPSILON)*100)/100).toFixed(2)+' €';
   const pct=c.tc>0?Math.round(c.profit/c.tc*100):null;
   const fila=(l,v,cls='')=>`<div class="po-row ${cls}"><span>${l}</span><b>${eur(v)}</b></div>`;
-  return `<div class="po-rows">${fila(t('cp.filamentCost'),c.mc)}${fila(t('cp.electricity'),c.ec)}${c.pp?fila(t('cp.postproc'),c.pp):''}${c.pd?fila(t('cp.design'),c.pd):''}${fila(t('cp.totalCost'),c.tc,'tot')}</div>
+  return `<div class="po-rows">${fila(t('cp.filamentCost'),c.mc)}${fila(t('cp.electricity'),c.ec)}${c.wc?fila(t('cp.machineWear'),c.wc):''}${c.pp?fila(t('cp.postproc'),c.pp):''}${c.pd?fila(t('cp.design'),c.pd):''}${fila(t('cp.totalCost'),c.tc,'tot')}</div>
 <div class="po-price${c.profit<0?' neg':''}"><div class="po-price-l">${t('cp.finalPrice')}</div><div class="po-price-v">${eur(c.fp)}</div><div class="po-price-p">${t('cp.profit')} ${c.profit>=0?'+':''}${eur(c.profit)}${pct!=null?` · ${pct} %`:''}</div></div>`;
 }
 
@@ -6185,9 +6285,16 @@ async function saveO(id){
     render();refreshAlerts();
     // Si se acaba de marcar como cobrado: descontar filamento y generar factura.
     if(nuevoCobrado&&!eraYaCobrado){ descontarFilamento(mapped); closeModal(); setTimeout(()=>genFactura(row.id),400); return; }
-    // Ofrecer envío por WhatsApp si el cliente tiene teléfono
     const cl=_cache.clientes.find(x=>x.id===d.clienteId)||{};
-    if(cl.telefono){
+    // Si el pedido acaba de pasar a "terminado", ofrecer avisar al cliente en 1 toque.
+    if(prevOrder && prevOrder.estado!=='terminado' && d.estado==='terminado' && (cl.telefono||cl.email)){
+      closeModal();
+      showToast(t('save.saved'),'ok');
+      setTimeout(()=>avisarPedidoTerminado(row.id),200);
+      return;
+    }
+    // En pedido nuevo (o sin aceptar): ofrecer envío del presupuesto por WhatsApp si el cliente tiene teléfono
+    if(cl.telefono && (!prevOrder || !prevOrder.aceptado)){
       const savedId=row.id;
       openModal(msh(t('save.saved'),`
         <div style="text-align:center;padding:8px 0 16px">
@@ -7362,7 +7469,7 @@ function pgCalculadora(){
   const costGDef=parseFloat(cfg.costePorGramo)||0.03;
 
   const filOpts=[{v:'',l:t('calc.filManual')},...filamentos.map(f=>({v:f.id,l:`${f.tipo||''} ${f.marca||''}`.trim()+` (${(parseFloat(f.precioPorKg)||0).toFixed(0)}€/kg)`}))].map(o=>`<option value="${esc(o.v)}">${esc(o.l)}</option>`).join('');
-  const impOpts=[{v:'',l:t('calc.noPrinter')},...impresoras.map(i=>({v:i.id,l:`${i.nombre||'Impresora'} (${i.consumoW||200}W)`}))].map(o=>`<option value="${esc(o.v)}">${esc(o.l)}</option>`).join('');
+  const impOpts=[{v:'',l:t('calc.noPrinter')},...impresoras.map(i=>({v:i.id,l:`${i.nombre||'Impresora'} (${i.consumoW||200}W${i.costeHora>0?' · '+Number(i.costeHora).toFixed(2)+'€/h':''})`}))].map(o=>`<option value="${esc(o.v)}">${esc(o.l)}</option>`).join('');
   const campo=(id,lbl,attrs)=>`<div class="field"><label for="${id}">${lbl}</label><input id="${id}" ${attrs} oninput="calcUpdate()"></div>`;
 
   return`<div class="calc-page">
@@ -7438,15 +7545,19 @@ function calcUpdate(){
   const margen=isNaN(margenV)?30:margenV; // 0 % es un margen válido
   const precioManual=document.getElementById('cc-precio')?.value;
 
-  let consumoKW=0.2;
+  let consumoKW=0.2, costeHoraMaq=0;
   if(impId){
     const imp=_cache.impresoras.find(i=>i.id===impId);
-    if(imp&&parseFloat(imp.consumoW)>0) consumoKW=parseFloat(imp.consumoW)/1000;
+    if(imp){
+      if(parseFloat(imp.consumoW)>0) consumoKW=parseFloat(imp.consumoW)/1000;
+      if(parseFloat(imp.costeHora)>0) costeHoraMaq=parseFloat(imp.costeHora);
+    }
   }
 
   const mc=peso*costG;
   const ec=tiempo*consumoKW*kwhPrice;
-  const tc=mc+ec+pp+pd;
+  const wc=tiempo*costeHoraMaq;
+  const tc=mc+ec+wc+pp+pd;
   const fp=precioManual!==''&&precioManual!=null?parseFloat(precioManual)||0:tc*(1+margen/100);
   const profit=fp-tc;
   const roi=tc>0?(profit/tc*100):0;
@@ -7468,6 +7579,7 @@ function calcUpdate(){
 <div class="po-rows">
 ${fila('🧵 '+t('calc.cMaterial'),mc.toFixed(2)+' '+mon)}
 ${fila('⚡ '+t('calc.cElectricity'),ec.toFixed(2)+' '+mon)}
+${wc>0?fila('🖨️ '+t('cp.machineWear'),wc.toFixed(2)+' '+mon):''}
 ${pp>0?fila('🔧 '+t('calc.cPostproc'),pp.toFixed(2)+' '+mon):''}
 ${pd>0?fila('✏️ '+t('calc.cDesign'),pd.toFixed(2)+' '+mon):''}
 ${fila(t('calc.cTotalCost'),tc.toFixed(2)+' '+mon,'tot')}
@@ -7514,6 +7626,12 @@ ${fld(t('cfg.bizAddress'),'biz_direccion',cfg.direccion||'')}
 ${fld(t('cfg.bizPhone'),'biz_telefono',cfg.telefono||'')}
 ${fld(t('cfg.bizEmail'),'biz_email',cfg.email||'')}
 ${fld(t('cfg.bizWeb'),'biz_web',cfg.web||'','url')}
+<div style="border-top:1px solid var(--border);margin:14px 0;padding-top:14px">
+  <div style="font-size:12px;color:var(--text2);font-weight:700;margin-bottom:10px">${t('cfg.quoteTermsSec')}</div>
+  ${fld(t('cfg.depositPct'),'biz_anticipoPct',String(cfg.anticipoPct!=null?cfg.anticipoPct:50),'text',[{value:'50',label:t('cfg.dep50')},{value:'30',label:t('cfg.dep30')},{value:'100',label:t('cfg.dep100')},{value:'0',label:t('cfg.dep0')}])}
+  ${fld(t('cfg.validityDays'),'biz_validezDias',cfg.validezDias!=null?cfg.validezDias:15,'number')}
+  <div class="field"><label for="ff_biz_condicionesPago">${t('cfg.customTerms')}</label><textarea id="ff_biz_condicionesPago" name="biz_condicionesPago" rows="2" placeholder="${esc(t('cfg.customTermsPh'))}">${esc(cfg.condicionesPago||'')}</textarea></div>
+</div>
 <div style="margin:14px 0">
   <label style="display:block;font-size:12px;color:var(--text4);margin-bottom:6px;font-weight:600">${t('cfg.logoLabel')}</label>
   <div id="logo-preview-wrap" style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
@@ -7662,18 +7780,26 @@ async function saveConfigIntl(){
 }
 
 async function saveBiz(){
-  const d=gfd(['biz_empresa','biz_nif','biz_direccion','biz_telefono','biz_email','biz_web']);
+  const d=gfd(['biz_empresa','biz_nif','biz_direccion','biz_telefono','biz_email','biz_web','biz_anticipoPct','biz_validezDias','biz_condicionesPago']);
   // Logo: mantiene el pendiente cargado en _pendingLogo si hay uno, si no el actual de cfg
   const logoFinal = (_pendingLogo!==undefined) ? _pendingLogo : (_cache.cfg.logo||'');
+  const anticipoPct = numVal(d.biz_anticipoPct,{min:0,max:100,def:50});
+  const validezDias = Math.round(numVal(d.biz_validezDias,{min:0,max:365,def:15}));
+  const condicionesPago = String(d.biz_condicionesPago||'').trim().slice(0,500);
   const row={user_id:CU.id,empresa:d.biz_empresa||'',nif:d.biz_nif||'',direccion:d.biz_direccion||'',telefono:d.biz_telefono||'',email:d.biz_email||'',coste_por_gramo:_cache.cfg.costePorGramo,coste_por_hora:_cache.cfg.costePorHora,margen:_cache.cfg.margen,moneda:_cache.cfg.moneda,logo:logoFinal,tipo_iva:_cache.cfg.tipoIva||0,nombre_impuesto:_cache.cfg.nombreImpuesto||'IVA'};
   // Web: se normaliza a https:// y solo se guarda si la columna existe (sql/028)
   let web=String(d.biz_web||'').trim();
   if(web && !/^https?:\/\//i.test(web)) web='https://'+web;
   if(_hasWeb) row.web=web;
   else if(web) showToast(t('cfg.bizWebNoCol'),'err');
+  if(_hasCondPago){
+    row.anticipo_pct=anticipoPct;
+    row.validez_dias=validezDias;
+    row.condiciones_pago=condicionesPago||null;
+  }
   const {error}=await sb.from('config').upsert(row,{onConflict:'user_id'});
   if(error){showToast('Error: '+error.message,'err');return;}
-  _cache.cfg={..._cache.cfg,empresa:d.biz_empresa,nif:d.biz_nif,direccion:d.biz_direccion,telefono:d.biz_telefono,email:d.biz_email,logo:logoFinal,...(_hasWeb?{web}:{})};
+  _cache.cfg={..._cache.cfg,empresa:d.biz_empresa,nif:d.biz_nif,direccion:d.biz_direccion,telefono:d.biz_telefono,email:d.biz_email,logo:logoFinal,anticipoPct,validezDias,condicionesPago,...(_hasWeb?{web}:{})};
   _pendingLogo=undefined;
   refreshBizHeader();
   const b=$('scb2');if(b){b.textContent='✅ '+t('common.saved');setTimeout(()=>{b.textContent=t('cfg.saveBiz');},2000);}

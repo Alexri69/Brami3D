@@ -1,0 +1,39 @@
+-- ============================================================================
+-- Brami3D — sql/033 (OPCIONAL): disparo puntual a las 19:30 hora canaria
+-- ============================================================================
+-- GitHub Actions retrasa a menudo los workflows `schedule` (sobre todo en :00).
+-- Con este cron en Supabase (`pg_cron` + `pg_net`, gratis), Supabase despierta
+-- `publicar-redes.yml` por `workflow_dispatch` a las 19:30:00 UTC en punto
+-- (19:30 hora de Canarias en invierno / 20:30 en verano).
+--
+-- Cómo activarlo (cuando quieras):
+--   1) En GitHub → Settings → Developer settings → Personal access tokens →
+--      Fine-grained tokens → Generate new token:
+--        · Repository access: Only select repositories → Alexri69/Brami3D
+--        · Permissions → Repository permissions → Actions: Read and write
+--   2) Sustituye <GITHUB_PAT_ACTIONS> abajo (sin commitearlo nunca al repo)
+--      y ejecútalo UNA sola vez en el SQL Editor de Supabase.
+--   3) Como `publicar_hoy.py` es idempotente por red, aunque luego corra el
+--      schedule de respaldo de GitHub no duplicará nada.
+-- ============================================================================
+
+-- select cron.schedule(
+--   'brami3d-publicar-redes-1930',
+--   '30 19 * * *',
+--   $cron$
+--   select net.http_post(
+--     url     := 'https://api.github.com/repos/Alexri69/Brami3D/actions/workflows/publicar-redes.yml/dispatches',
+--     headers := jsonb_build_object(
+--       'Accept',               'application/vnd.github+json',
+--       'Authorization',        'Bearer <GITHUB_PAT_ACTIONS>',
+--       'X-GitHub-Api-Version', '2022-11-28',
+--       'Content-Type',         'application/json',
+--       'User-Agent',           'Brami3D-Supabase-Cron'
+--     ),
+--     body    := '{"ref":"main"}'::jsonb
+--   );
+--   $cron$
+-- );
+--
+-- Para quitarlo:
+--   select cron.unschedule('brami3d-publicar-redes-1930');

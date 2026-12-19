@@ -103,7 +103,10 @@ const TXT=EN?{
   steps:[['pendiente','Queued'],['imprimiendo','Printing'],['terminado','Finished'],['entregado','Delivered']],
   eta:'📅 Estimated delivery: ',
   termsLbl:'Payment terms:',
-  termsTxt:(v)=>` 50% of the total (${v}) upon order acceptance and the remaining balance upon delivery.`,
+  termsPct:(pct,v)=>` ${pct}% of the total (${v}) upon order acceptance and the remaining balance upon delivery.`,
+  terms100:(v)=>` 100% of the total (${v}) upon order acceptance.`,
+  terms0:(v)=>` Full amount (${v}) payable upon delivery.`,
+  validity:(d)=>` Quote valid for ${d} days.`,
   notesLbl:'Notes:',
   questions:'Questions?',
   powered:'Powered by Brami3D',
@@ -134,7 +137,10 @@ const TXT=EN?{
   steps:[['pendiente','En cola'],['imprimiendo','Imprimiendo'],['terminado','Terminado'],['entregado','Entregado']],
   eta:'📅 Entrega prevista: ',
   termsLbl:'Condiciones de pago:',
-  termsTxt:(v)=>` se abonará el 50% del importe (${v}) a la aceptación del pedido y el resto a la entrega.`,
+  termsPct:(pct,v)=>` se abonará el ${pct}% del importe (${v}) a la aceptación del pedido y el resto a la entrega.`,
+  terms100:(v)=>` se abonará el 100% del importe (${v}) a la aceptación del pedido.`,
+  terms0:(v)=>` el importe total (${v}) se abonará a la entrega del pedido.`,
+  validity:(d)=>` Presupuesto válido durante ${d} días.`,
   notesLbl:'Notas:',
   questions:'¿Dudas?',
   powered:'Generado con Brami3D',
@@ -242,7 +248,15 @@ function render(p){
         <div><span class="price-val">${total.toFixed(2)}</span><span class="price-mon">${esc(mon)}</span></div>
       </div>
 
-      <div class="notas"><b>${esc(TXT.termsLbl)}</b>${esc(TXT.termsTxt((total/2).toFixed(2)+' '+mon))}</div>
+      <div class="notas"><b>${esc(TXT.termsLbl)}</b>${esc((()=>{
+        const custom=String(p.condiciones_pago||'').trim();
+        if(custom) return ' '+custom;
+        const pct=p.anticipo_pct!=null?Number(p.anticipo_pct):50;
+        const dias=p.validez_dias!=null?Number(p.validez_dias):0;
+        let s=pct>=100?TXT.terms100(total.toFixed(2)+' '+mon):pct<=0?TXT.terms0(total.toFixed(2)+' '+mon):TXT.termsPct(pct,(total*pct/100).toFixed(2)+' '+mon);
+        if(dias>0) s+=TXT.validity(dias);
+        return s;
+      })())}</div>
       ${p.notas?`<div class="notas"><b>${esc(TXT.notesLbl)}</b> ${esc(p.notas)}</div>`:''}
       ${aceptadoHtml}
       ${trackerHtml}
