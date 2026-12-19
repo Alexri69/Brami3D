@@ -102,6 +102,7 @@ const code = [
   extractFunction('webFilesHTML'),
   extractFunction('_urlResenaOk'),
   extractFunction('resenaUrl'),
+  extractFunction('importesFactura'),
   extractFunction('detectarLaminador'),
   extractFunction('parseSlicerGcode'),
   extractFunction('parseSliceInfo'),
@@ -538,6 +539,23 @@ test('recorrerExtrusiones: solo piezas, arcos y cambio de filamento', () => {
 test('nombreDesdeArchivo: quita extensiones dobles y guiones bajos', () => {
   assert.equal(ctx.nombreDesdeArchivo('Soporte_movil_PLA.gcode.3mf'), 'Soporte movil PLA');
   assert.equal(ctx.nombreDesdeArchivo('maceta.bgcode'), 'maceta');
+});
+
+test('importesFactura: impuesto incluido se desglosa hacia dentro y siempre cuadra', () => {
+  // IGIC 7 % incluido: el cliente paga 25 € justos
+  assert.deepEqual({ ...ctx.importesFactura(25, 7, 0, true) }, { base: 23.36, cuota: 1.64, total: 25 });
+  assert.deepEqual({ ...ctx.importesFactura(140, 7, 0, true) }, { base: 130.84, cuota: 9.16, total: 140 });
+  // Sin incluir: se suma encima (comportamiento de siempre)
+  assert.deepEqual({ ...ctx.importesFactura(25, 7, 0, false) }, { base: 25, cuota: 1.75, total: 26.75 });
+  // Sin impuesto: igual en los dos modos
+  assert.deepEqual({ ...ctx.importesFactura(25, 0, 0, true) }, { base: 25, cuota: 0, total: 25 });
+  // Dos impuestos incluidos
+  assert.deepEqual({ ...ctx.importesFactura(121, 21, 0, true) }, { base: 100, cuota: 21, total: 121 });
+  for (const p of [0.99, 3.33, 19.99, 35, 77.77, 1234.56]) {
+    const r = ctx.importesFactura(p, 7, 0, true);
+    assert.equal(Math.round((r.base + r.cuota) * 100) / 100, r.total);
+    assert.equal(r.total, p);
+  }
 });
 
 test('resenaUrl: solo acepta enlaces https sin espacios ni comillas', () => {

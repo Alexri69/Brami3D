@@ -184,7 +184,8 @@ function render(p){
   const t1=Number(p.tipo_iva||0);
   const t2=Number(p.tipo_iva2||0); // 0 si la RPC antigua (sql/010) aún no lo devuelve
   const base=Number(p.precio||0);
-  const total=base*(1+(t1+t2)/100);
+  // impuesto_incluido (sql/036): el precio ya lleva el impuesto; si no, se suma encima.
+  const total=p.impuesto_incluido===true?base:base*(1+(t1+t2)/100);
   const lineas=Array.isArray(p.lineas)?p.lineas:[];
   const logoHtml=p.logo&&String(p.logo).startsWith('data:image')
     ? `<img src="${esc(p.logo)}" alt="logo">`

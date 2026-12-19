@@ -979,6 +979,7 @@ let _hasAnticipo = false; // ¿existe la columna pedidos.anticipo? (migración s
 let _hasShare = false;    // ¿existen las columnas de aceptación pública? (migración sql/010)
 let _hasMant = false;     // ¿existen las columnas de mantenimiento de impresoras? (migración sql/018)
 let _hasCosteHora = false; // ¿existe impresoras.coste_hora (amortización €/h)? (migración sql/032)
+let _hasImpIncl = false;  // ¿existe config.impuesto_incluido (precios con impuesto incluido)? (migración sql/036)
 let _hasResena = false;   // ¿existe config.resena_url (enlace de reseñas de Google)? (migración sql/035)
 let _hasWeb = false;      // ¿existe config.web (web del taller en el enlace público)? (migración sql/028)
 let _hasCondPago = false; // ¿existen config.anticipo_pct / validez_dias / condiciones_pago? (migración sql/032)
@@ -1905,6 +1906,7 @@ function _unmapCfgForDb(c){
     formato_fecha:c.formatoFecha??c.formato_fecha, separador_decimal:c.separadorDecimal??c.separador_decimal, prefijo_presupuesto:c.prefijoPres??c.prefijo_presupuesto, prefijo_factura:c.prefijoFact??c.prefijo_factura,
     ...(_hasWeb && c.web!==undefined ? {web:c.web||''} : {}),
     ...(_hasResena && (c.resenaUrl!==undefined||c.resena_url!==undefined) ? {resena_url:c.resenaUrl??c.resena_url??''} : {}),
+    ...(_hasImpIncl && (c.impuestoIncluido!==undefined||c.impuesto_incluido!==undefined) ? {impuesto_incluido:(c.impuestoIncluido??c.impuesto_incluido)===true} : {}),
     ...(_hasCondPago ? {
       anticipo_pct:c.anticipoPct??c.anticipo_pct??50,
       validez_dias:c.validezDias??c.validez_dias??15,
@@ -2261,11 +2263,12 @@ async function loadAll(silent=false){
   _cache.archivos   = ar.data||[];
   _cache.gastos     = gs.data||[];
   _cache.cfg        = cfg.data ? mapCfg(cfg.data) : {costePorGramo:0.03,costePorHora:0.15,margen:30,moneda:'€',empresa:'',telefono:'',email:'',tipoIva:0,nombreImpuesto:'IVA',anticipoPct:50,validezDias:15,condicionesPago:''};
-  if(cfg.data){ _hasWeb = ('web' in cfg.data); _hasCondPago = ('anticipo_pct' in cfg.data); _hasResena = ('resena_url' in cfg.data); }
+  if(cfg.data){ _hasWeb = ('web' in cfg.data); _hasCondPago = ('anticipo_pct' in cfg.data); _hasResena = ('resena_url' in cfg.data); _hasImpIncl = ('impuesto_incluido' in cfg.data); }
   else {
     try { const {error}=await sb.from('config').select('web').limit(1); _hasWeb=!error; } catch(_){ _hasWeb=false; }
     try { const {error}=await sb.from('config').select('anticipo_pct').limit(1); _hasCondPago=!error; } catch(_){ _hasCondPago=false; }
     try { const {error}=await sb.from('config').select('resena_url').limit(1); _hasResena=!error; } catch(_){ _hasResena=false; }
+    try { const {error}=await sb.from('config').select('impuesto_incluido').limit(1); _hasImpIncl=!error; } catch(_){ _hasImpIncl=false; }
   }
 
   // Resolver plan: whitelist admin > row de user_plans > default free.
@@ -2346,7 +2349,7 @@ function mapPiezas(rows){ return rows.map(r=>({
 function mapCfg(r){ return {
   costePorGramo:r.coste_por_gramo,costePorHora:r.coste_por_hora,
   margen:r.margen,moneda:r.moneda,empresa:r.empresa,telefono:r.telefono,email:r.email,
-  nif:r.nif||'', direccion:r.direccion||'', logo:r.logo||'', web:r.web||'', resenaUrl:r.resena_url||'',
+  nif:r.nif||'', direccion:r.direccion||'', logo:r.logo||'', web:r.web||'', resenaUrl:r.resena_url||'', impuestoIncluido:r.impuesto_incluido===true,
   anticipoPct:r.anticipo_pct!=null?Number(r.anticipo_pct):50,
   validezDias:r.validez_dias!=null?Number(r.validez_dias):15,
   condicionesPago:r.condiciones_pago||'',
@@ -3435,7 +3438,7 @@ function buildPresupuestoPdf(id){
   doc.setFont('helvetica','normal'); doc.setFontSize(9); setColor(LGREY);
   doc.text(t('pdf.totalPrice'), ML+8, y+8);
   doc.setFontSize(7.5);
-  doc.text(Number(cfg.tipoIva||0)>0?((cfg.nombreImpuesto||'IVA')+' '+t('pdf.taxNotIncl')):t('pdf.taxesNotIncl'), ML+8, y+13);
+  doc.text(Number(cfg.tipoIva||0)>0?((cfg.nombreImpuesto||'IVA')+' '+t(cfg.impuestoIncluido?'pdf.taxIncl':'pdf.taxNotIncl')):t('pdf.taxesNotIncl'), ML+8, y+13);
   doc.setFont('helvetica','bold'); doc.setFontSize(22); setColor([255,255,255]);
   doc.text(`${c.fp.toFixed(2)} ${mon}`, ML+W-8, y+13, {align:'right'});
   y+=26;
@@ -3578,9 +3581,10 @@ async function congelarPreciosPagados(){
     const pend=(_cache.pedidos||[]).filter(o=>o.cobrado && (o.precioFinal==null || o.precioFinal===''));
     if(pend.length){
       const {data:regs,error}=await sb.from('facturas_registro')
-        .select('factura_num,base_imponible').eq('user_id',CU.id).eq('tipo','emision');
+        .select('factura_num,base_imponible,importe_total,datos_json').eq('user_id',CU.id).eq('tipo','emision');
       if(error) return;
-      const baseDe={}; (regs||[]).forEach(r=>{ baseDe[r.factura_num]=Number(r.base_imponible); });
+      // Con impuesto incluido el precio del pedido es el total, no la base.
+      const baseDe={}; (regs||[]).forEach(r=>{ const incl=r.datos_json&&r.datos_json.cfg_snapshot&&r.datos_json.cfg_snapshot.impuesto_incluido===true; baseDe[r.factura_num]=Number(incl?r.importe_total:r.base_imponible); });
       let fallos=0;
       for(const o of pend){
         const pf=(o.facturaNum && baseDe[o.facturaNum]!=null) ? baseDe[o.facturaNum] : calcOrderCosts(o,_cache.cfg).fp;
@@ -7703,6 +7707,7 @@ ${fld(t('cfg.margin'),'margen',cfg.margen,'number')}
 ${fld(t('cfg.currency'),'moneda',cfg.moneda,'text',[{value:'€',label:'Euro (€)'},{value:'$',label:'Dólar ($)'},{value:'£',label:'Libra (£)'},{value:'R$',label:'Real brasileño (R$)'},{value:'MXN',label:'Peso mexicano (MXN)'},{value:'ARS',label:'Peso argentino (ARS)'},{value:'CLP',label:'Peso chileno (CLP)'}])}
 ${fld(t('cfg.taxName'),'nombreImpuesto',cfg.nombreImpuesto||'IVA','text',[{value:'IVA',label:'IVA (España peninsular / México / Argentina)'},{value:'IGIC',label:'IGIC (Canarias — 7% general)'},{value:'IPSI',label:'IPSI (Ceuta y Melilla)'},{value:'VAT',label:'VAT (UK / Europa)'},{value:'GST',label:'GST (Australia / India / NZ)'},{value:'Sales Tax',label:'Sales Tax (EEUU)'},{value:'Ninguno',label:'Sin impuesto'}])}
 ${fld(t('cfg.taxRate'),'tipoIva',cfg.tipoIva||0,'number')}
+${fld(t('cfg.taxMode'),'impuestoIncluido',cfg.impuestoIncluido?'1':'0','text',[{value:'1',label:t('cfg.taxModeIncl')},{value:'0',label:t('cfg.taxModeAdd')}])}
 <p style="font-size:11px;color:var(--text4);margin-top:-8px;line-height:1.5">${t('cfg.taxHint')}</p>
 <button class="btn-primary" id="scb" onclick="saveConfig()">${t('cfg.saveConfig')}</button>
 </div>
@@ -7824,7 +7829,7 @@ ${('Notification' in window && Notification.permission==='granted')?`<button cla
 }
 
 async function saveConfig(){
-  const d=gfd(['costePorGramo','costePorHora','margen','moneda','nombreImpuesto','tipoIva']);
+  const d=gfd(['costePorGramo','costePorHora','margen','moneda','nombreImpuesto','tipoIva','impuestoIncluido']);
   for(const [label,raw,opts] of [
     ['Coste por gramo',d.costePorGramo,{min:0,max:1000}],
     ['Precio kWh',d.costePorHora,{min:0,max:100}],
@@ -7838,10 +7843,15 @@ async function saveConfig(){
   const margen=numVal(d.margen,{min:0});
   const tipoIva=numVal(d.tipoIva,{min:0,max:100});
   const nombreImpuesto=d.nombreImpuesto||'IVA';
+  const impuestoIncluido=d.impuestoIncluido==='1';
   const row={user_id:CU.id,coste_por_gramo:costePorGramo,coste_por_hora:costePorHora,margen:margen,moneda:d.moneda,empresa:_cache.cfg.empresa||'',telefono:_cache.cfg.telefono||'',email:_cache.cfg.email||'',tipo_iva:tipoIva,nombre_impuesto:nombreImpuesto};
+  if(_hasImpIncl) row.impuesto_incluido=impuestoIncluido;
+  else if(impuestoIncluido) showToast(t('cfg.taxModeNoCol'),'err');
   const {error}=await sb.from('config').upsert(row,{onConflict:'user_id'});
   if(error){showToast('Error: '+error.message,'err');return;}
-  _cache.cfg={..._cache.cfg,...mapCfg(row)};
+  // Solo los campos de esta tarjeta: mapCfg(row) pondría a sus valores por
+  // defecto los que no van en row (NIF, logo, web, reseñas…).
+  _cache.cfg={..._cache.cfg,costePorGramo,costePorHora,margen,moneda:d.moneda,tipoIva,nombreImpuesto,...(_hasImpIncl?{impuestoIncluido}:{})};
   const b=$('scb');if(b){b.textContent='✅ '+t('common.saved');setTimeout(()=>{b.textContent=t('cfg.saveConfig');},2000);}
   showToast(t('cfg.cfgSaved'),'ok');
 }

@@ -152,6 +152,21 @@ function _regResultado(r,yaExistia){
 }
 const _REG_COLS='id,hash,ts_emision,hash_anterior,base_imponible,tipo_iva,cuota_iva,importe_total,datos_json';
 
+// Base, cuota y total de una factura a partir del precio del pedido.
+// incluido=true: el precio ya lleva el impuesto (se desglosa hacia dentro);
+// si no, el impuesto se suma encima. La cuota siempre cuadra: total = base + cuota.
+function importesFactura(precio,t1,t2,incluido){
+  const p=Number(precio||0), tt=Number(t1||0)+Number(t2||0);
+  if(incluido && tt>0){
+    const total=Math.round(p*100)/100;
+    const base=Math.round(total/(1+tt/100)*100)/100;
+    return {base, cuota:Math.round((total-base)*100)/100, total};
+  }
+  const base=Math.round(p*100)/100;
+  const cuota=Math.round(base*tt)/100;
+  return {base, cuota, total:Math.round((base+cuota)*100)/100};
+}
+
 async function registrarFactura(pedido,cliente,cfg,{tipo='emision',rectifica_id=null,motivo=''}={}){
   try {
     const {data:existe,error:eEx}=await sb.from('facturas_registro')
@@ -161,13 +176,12 @@ async function registrarFactura(pedido,cliente,cfg,{tipo='emision',rectifica_id=
     if(existe) return _regResultado(existe,true);
 
     const c=calcOrderCosts(pedido,cfg);
-    const base=Number(c.fp||0);
     const tipoIva=Number(cfg.tipoIva||0);
     // CuotaTotal e ImporteTotal deben cuadrar con la factura emitida: el PDF y el
     // email suman AMBOS impuestos (tipoIva + tipoIva2), así que el registro también.
     const tipoIva2=Number(cfg.tipoIva2||0);
-    const cuotaIva=parseFloat((base * (tipoIva + tipoIva2) / 100).toFixed(2));
-    const total=parseFloat((base+cuotaIva).toFixed(2));
+    const impIncl=cfg.impuestoIncluido===true;
+    const {base,cuota:cuotaIva,total}=importesFactura(c.fp,tipoIva,tipoIva2,impIncl);
 
     const base0={
       user_id:CU.id,
@@ -185,7 +199,7 @@ async function registrarFactura(pedido,cliente,cfg,{tipo='emision',rectifica_id=
       cuota_iva:cuotaIva,
       importe_total:total,
       lineas:pedido.lineas||[],
-      datos_json:{pedido,cliente,cfg_snapshot:{empresa:cfg.empresa,nif:cfg.nif,direccion:cfg.direccion,email:cfg.email,telefono:cfg.telefono,tipo_iva:tipoIva,tipo_iva2:tipoIva2,nombre_impuesto:cfg.nombreImpuesto||'IVA',nombre_impuesto2:cfg.nombreImpuesto2||''}},
+      datos_json:{pedido,cliente,cfg_snapshot:{empresa:cfg.empresa,nif:cfg.nif,direccion:cfg.direccion,email:cfg.email,telefono:cfg.telefono,tipo_iva:tipoIva,tipo_iva2:tipoIva2,nombre_impuesto:cfg.nombreImpuesto||'IVA',nombre_impuesto2:cfg.nombreImpuesto2||'',impuesto_incluido:impIncl}},
       modalidad:MODALIDAD_FACTURACION,
       sif_nombre:'Brami3D',
       sif_version:SIF_VERSION,
