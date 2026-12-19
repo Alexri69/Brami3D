@@ -100,6 +100,8 @@ const code = [
   extractFunction('nombreDesdeArchivo'),
   extractConstLine('esc'),
   extractFunction('webFilesHTML'),
+  extractFunction('_urlResenaOk'),
+  extractFunction('resenaUrl'),
   extractFunction('detectarLaminador'),
   extractFunction('parseSlicerGcode'),
   extractFunction('parseSliceInfo'),
@@ -536,6 +538,17 @@ test('recorrerExtrusiones: solo piezas, arcos y cambio de filamento', () => {
 test('nombreDesdeArchivo: quita extensiones dobles y guiones bajos', () => {
   assert.equal(ctx.nombreDesdeArchivo('Soporte_movil_PLA.gcode.3mf'), 'Soporte movil PLA');
   assert.equal(ctx.nombreDesdeArchivo('maceta.bgcode'), 'maceta');
+});
+
+test('resenaUrl: solo acepta enlaces https sin espacios ni comillas', () => {
+  assert.equal(ctx.resenaUrl({ resenaUrl: 'https://g.page/r/CWImRPvKapuhEBM/review' }), 'https://g.page/r/CWImRPvKapuhEBM/review');
+  assert.equal(ctx.resenaUrl({ resenaUrl: '  https://g.page/r/x/review  ' }), 'https://g.page/r/x/review');
+  assert.equal(ctx.resenaUrl({}), '');
+  assert.equal(ctx.resenaUrl(null), '');
+  assert.equal(ctx.resenaUrl({ resenaUrl: 'http://g.page/r/x' }), '');
+  assert.equal(ctx.resenaUrl({ resenaUrl: 'javascript:alert(1)' }), '');
+  assert.equal(ctx.resenaUrl({ resenaUrl: 'https://a.b/x y' }), '');
+  assert.equal(ctx.resenaUrl({ resenaUrl: 'https://a.b/"onx' }), '');
 });
 
 test('webFilesHTML: solo pinta los archivos de ese pedido y escapa el nombre', () => {
