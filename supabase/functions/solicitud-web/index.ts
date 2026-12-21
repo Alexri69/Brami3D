@@ -10,10 +10,20 @@
 // Secretos: SOLICITUD_SECRET, SOLICITUD_USER_ID (uuid de la cuenta del taller).
 // Límite: 30 solicitudes / 24 h (por si se filtrara el secreto).
 
+import webpush from "npm:web-push@3.6.7";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const SECRET = Deno.env.get("SOLICITUD_SECRET") || "";
 const OWNER = Deno.env.get("SOLICITUD_USER_ID") || "";
+const VAPID_PUB = Deno.env.get("VAPID_PUBLIC_KEY") || "";
+const VAPID_PRIV = Deno.env.get("VAPID_PRIVATE_KEY") || "";
+
+if (VAPID_PUB && VAPID_PRIV) {
+  try {
+    webpush.setVapidDetails("mailto:brami3d@gmail.com", VAPID_PUB, VAPID_PRIV);
+  } catch (_) { /* ignore */ }
+}
 
 const MAX_FILES = 3;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -158,6 +168,32 @@ Deno.serve(async (req) => {
         }),
       });
       uploads.push({ name, url: `${SUPABASE_URL}/storage/v1${sig.url}` });
+    }
+
+    // 4) Notificación Web Push instantánea al taller (best-effort, nunca bloquea el formulario).
+    if (VAPID_PUB && VAPID_PRIV) {
+      try {
+        const subs = await rest(`push_subscriptions?user_id=eq.${OWNER}&select=endpoint,p256dh,auth`).catch(() => []);
+        if (Array.isArray(subs) && subs.length) {
+          const pushBody = JSON.stringify({
+            title: "🌐 Nueva solicitud web",
+            body: `${nombre} · ${pieza || "Presupuesto"} (${cantidad} ud${cantidad > 1 ? "s" : ""})`,
+            url: "https://app.brami3d.app/brami3d_supabase.html",
+          });
+          for (const s of subs) {
+            try {
+              await webpush.sendNotification(
+                { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+                pushBody,
+              );
+            } catch (err: any) {
+              if (err?.statusCode === 404 || err?.statusCode === 410) {
+                await rest(`push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`, { method: "DELETE" }).catch(() => null);
+              }
+            }
+          }
+        }
+      } catch (_) { /* ignore */ }
     }
 
     return json({ ok: true, pedido_id: pedidoId, cliente_nuevo: clienteNuevo, uploads });

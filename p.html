@@ -273,6 +273,12 @@ async function aceptar(){
   try { ({error}=await sb.rpc('aceptar_presupuesto',{tok:token})); }
   catch(e){ error=e; }
   if(error){ if(btn){ btn.disabled=false; btn.textContent=TXT.acceptBtn; } alert(TXT.acceptErr); return; }
+  // Aviso instantáneo al taller (email + push, idempotente en servidor; best-effort)
+  fetch(SUPA_URL+'/functions/v1/avisar-aceptacion',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY},
+    body:JSON.stringify({tok:token})
+  }).catch(()=>{});
   // Re-pinta con el agradecimiento (y el tracker "En cola"; si venía de 'solicitud', pasa a 'pendiente')
   _p={..._p,aceptado:true,aceptado_fecha:_p.aceptado_fecha||new Date().toISOString(),estado:_p.estado==='solicitud'?'pendiente':_p.estado,_recien:true};
   render(_p);

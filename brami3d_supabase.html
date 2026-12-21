@@ -3295,6 +3295,17 @@ function textoCondicionesPago(importeTotal, cfg){
   return txt;
 }
 
+// Aclaración del impuesto junto al precio en mensajes de WhatsApp y correo.
+function etiquetaImpuestoPresupuesto(cfg){
+  const c=cfg||{};
+  const t1=Number(c.tipoIva||0), t2=Number(c.tipoIva2||0);
+  const parts=[];
+  if(t1>0) parts.push(`${t1}% ${(c.nombreImpuesto||'IVA').trim()}`);
+  if(t2>0) parts.push(`${t2}% ${(c.nombreImpuesto2||'Impuesto 2').trim()}`);
+  if(!parts.length) return '';
+  return c.impuestoIncluido===true ? `(${parts.join(' + ')} ${t('pdf.taxIncl')})` : `(+ ${parts.join(' + ')})`;
+}
+
 // ═══════════════════════════════════════════════
 //  BADGE
 // ═══════════════════════════════════════════════
@@ -3520,13 +3531,14 @@ async function sendWA(id){
   const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{};
   const c=calcOrderCosts(o,cfg);
   const mon=cfg.moneda||'€';
+  const taxTag=etiquetaImpuestoPresupuesto(cfg);
 
   const msg=`¡Hola${cl.nombre?' '+cl.nombre:''}! 👋
 
 Te envío el presupuesto para tu pedido:
 
 📋 *${o.proyecto}*
-💰 *Precio total: ${c.fp.toFixed(2)} ${mon}*${o.presNum?'\n🔢 Presupuesto Nº: '+o.presNum:''}
+💰 *Precio total: ${c.fp.toFixed(2)} ${mon}*${taxTag?' '+taxTag:''}${o.presNum?'\n🔢 Presupuesto Nº: '+o.presNum:''}
 
 💳 ${textoCondicionesPago(c.fp,cfg)}
 
@@ -3943,10 +3955,11 @@ async function _doEmailSend(){
 async function sendPresupuestoEmail(id){
   const o=await ensurePresNum(id); if(!o) return;
   const cfg=_cache.cfg; const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{}; const c=calcOrderCosts(o,cfg); const mon=cfg.moneda||'€';
+  const taxTag=etiquetaImpuestoPresupuesto(cfg);
   let built; try{ built=buildPresupuestoPdf(id); }catch(e){ showToast(e.message,'err',5000); return; } if(!built) return;
   const subject=t('email.subjQuote',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
-  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${textoCondicionesPago(c.fp,cfg)}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.quoteIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon+(taxTag?' '+taxTag:'')})}\n${textoCondicionesPago(c.fp,cfg)}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
@@ -3956,12 +3969,13 @@ async function sendPresupuestoEmail(id){
 async function recordarPresupuesto(id){
   const o=await ensurePresNum(id); if(!o) return;
   const cfg=_cache.cfg; const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{}; const c=calcOrderCosts(o,cfg); const mon=cfg.moneda||'€';
+  const taxTag=etiquetaImpuestoPresupuesto(cfg);
   let built; try{ built=buildPresupuestoPdf(id); }catch(e){ showToast(e.message,'err',5000); return; } if(!built) return;
   const subject=t('email.subjReminder',{n:o.presNum||o.proyecto});
   const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
   const langQ=LANG==='en'?'&lang=en':'';
   const linkLine=(o.shareToken&&_hasShare)?'\n'+t('email.reminderLink',{url:location.origin+'/p.html?t='+o.shareToken+langQ}):'';
-  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon})}\n${textoCondicionesPago(c.fp,cfg)}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
+  const body=`${saludo},\n\n${t('email.reminderIntro',{p:o.proyecto})}\n${t('email.priceLine',{v:c.fp.toFixed(2)+' '+mon+(taxTag?' '+taxTag:'')})}\n${textoCondicionesPago(c.fp,cfg)}${linkLine}\n\n${t('email.regards')}\n${brandFooterName(cfg)}`;
   emailDocModal(built, cl.email, subject, body);
 }
 
@@ -4658,6 +4672,12 @@ ${kpiHTML(t('dash.totalOrders'),orders.length,'','#6366f1','🧾',"goTo('pedidos
   const mas=(n,page)=>n>MAXA?`<button class="al-mas" onclick="goTo('${page}')">${t('dash.viewAll')} (${n}) →</button>`:'';
   const panel=(col,ico,tit,sub,cuenta,cuerpo)=>`<section class="dash-alert" style="--c:${col}"><div class="al-h"><span class="al-ico" aria-hidden="true">${ico}</span><div class="al-ht"><div class="al-tit">${tit}</div><div class="al-sub">${sub}</div></div><span class="al-n">${cuenta}</span></div>${cuerpo}</section>`;
   const alertas=[];
+  const solicitudesWeb=orders.filter(o=>o.estado==='solicitud'&&!o.aceptado);
+  const aceptadosCola=orders.filter(o=>o.aceptado===true&&o.estado==='pendiente'&&!o.cobrado);
+  if(solicitudesWeb.length) alertas.push(panel('#f472b6','🌐',t('dash.webReqTitle'),t('dash.webReqSub'),solicitudesWeb.length,
+    solicitudesWeb.slice(0,MAXA).map(o=>filaPed(o,'#f472b6',o.fecha?`<span>📅 ${esc(o.fecha)}</span>`:'',t('dash.quoteBtn'))).join('')+mas(solicitudesWeb.length,'pedidos')));
+  if(aceptadosCola.length) alertas.push(panel('#3b82f6','✅',t('dash.acceptedTitle'),t('dash.acceptedSub'),aceptadosCola.length,
+    aceptadosCola.slice(0,MAXA).map(o=>filaPed(o,'#3b82f6',`<span style="color:#4ade80;font-weight:700">✓ ${t('share.accepted')}</span>`,t('dash.startPrint'))).join('')+mas(aceptadosCola.length,'pedidos')));
   if(sinCobrar.length) alertas.push(panel('#10b981','💸',t('dash.pendingCollect'),`${sinCobrar.length} ${t('dash.finishedUnpaid')}`,M(sinCobrar.reduce((s,o)=>s+C(o).fp,0)),
     sinCobrar.slice(0,MAXA).map(o=>{ const d=dias(o.fecha); return filaPed(o,'#10b981',`<span style="color:${d>=14?'#f87171':'#fbbf24'};font-weight:700">⏱ ${nDias(d)}</span>`,t('dash.collect')); }).join('')+mas(sinCobrar.length,'cobros')));
   if(pendOld.length) alertas.push(panel('#ef4444','⏰',t('dash.staleOrders'),t('dash.staleSub'),pendOld.length,
@@ -5928,6 +5948,9 @@ async function aplicarArchivoLaminador(lid,file,sinVista){
   if(r.miniatura){ _miniaturas[lid]=r.miniatura; comoFoto=usarMiniaturaComoFoto(r.miniatura); }
   l.piezaId='';
   syncLineaPeso(lid);
+  // Si era una solicitud web, al arrastrar el laminado pasa sola a 'pendiente' (presupuesto listo).
+  const estSel=document.querySelector('#modal-root [name="estado"]');
+  if(estSel && estSel.value==='solicitud') estSel.value='pendiente';
   renderLineas();
   const g=round2(fils.reduce((s,f)=>s+f.gramos,0));
   const h=Math.floor((r.segundos||0)/3600), m=Math.round(((r.segundos||0)%3600)/60);
@@ -5970,17 +5993,25 @@ function refreshCostPreview(){
   const impSel=document.querySelector('[name="impresoraId"]')?.value;
   const imp=_cache.impresoras.find(i=>i.id===impSel);
   const consumoKW=imp&&parseFloat(imp.consumoW)>0?parseFloat(imp.consumoW)/1000:0.2;
+  const costeHoraMaq=imp&&parseFloat(imp.costeHora)>0?parseFloat(imp.costeHora):0;
   const ec=tiempoTotal*consumoKW*kwhPrice;
-  const tc=mc+ec+pp+pd;let fp;if(pfStr!=='')fp=parseFloat(pfStr);else if(gm!=='')fp=tc+parseFloat(gm);else fp=tc*(1+(parseFloat(cfg.margen)||30)/100);
+  const wc=tiempoTotal*costeHoraMaq;
+  const tc=mc+ec+wc+pp+pd;let fp;if(pfStr!=='')fp=parseFloat(pfStr);else if(gm!=='')fp=tc+parseFloat(gm);else fp=tc*(1+(parseFloat(cfg.margen)||30)/100);
   fp=Math.round((fp+1e-9)*100)/100;
-  const c={mc,ec,pp,pd,tc,fp,profit:fp-tc};
+  const net=ingresoNetoPedido(fp,cfg);
+  const c={mc,ec,wc,pp,pd,tc,fp,net,profit:net-tc};
   const tp=$('total-peso');const tt=$('total-tiempo');const tpz=$('total-piezas');
   if(tp)tp.textContent=round2(pesoTotal)+'g';if(tt)tt.textContent=tiempoTotal.toFixed(2)+'h';if(tpz)tpz.textContent=_lineas.reduce((s,l)=>s+(parseInt(l.qty)||1),0);
   const el=document.getElementById('cprev');if(el)el.innerHTML=costPrevHTML(c);
   const rs=document.getElementById('po-resumen');if(rs)rs.innerHTML=poResumenHTML(c);
 }
 
-function costPrevHTML(c){return[[t('cp.filamentCost'),c.mc.toFixed(2)+'€','#7a9ab8'],[t('cp.electricity'),c.ec.toFixed(2)+'€','#7a9ab8'],[t('cp.postproc'),c.pp.toFixed(2)+'€','#7a9ab8'],[t('cp.design'),c.pd.toFixed(2)+'€','#7a9ab8'],[t('cp.totalCost'),c.tc.toFixed(2)+'€','#fbbf24'],[t('cp.profit'),c.profit.toFixed(2)+'€',c.profit>=0?'#34d399':'#f87171'],[t('cp.finalPrice'),c.fp.toFixed(2)+'€',c.profit>=0?'#60a5fa':'#f87171']].map(([l,v,col])=>`<div class="cost-item"><div class="cost-lbl">${l}</div><div class="cost-val" style="color:${col}">${v}</div></div>`).join('');}
+function costPrevHTML(c){
+  const items=[[t('cp.filamentCost'),c.mc.toFixed(2)+'€','#7a9ab8'],[t('cp.electricity'),c.ec.toFixed(2)+'€','#7a9ab8']];
+  if((c.wc||0)>0) items.push([t('cp.machineWear'),c.wc.toFixed(2)+'€','#7a9ab8']);
+  items.push([t('cp.postproc'),c.pp.toFixed(2)+'€','#7a9ab8'],[t('cp.design'),c.pd.toFixed(2)+'€','#7a9ab8'],[t('cp.totalCost'),c.tc.toFixed(2)+'€','#fbbf24'],[t('cp.profit'),c.profit.toFixed(2)+'€',c.profit>=0?'#34d399':'#f87171'],[t('cp.finalPrice'),c.fp.toFixed(2)+'€',c.profit>=0?'#60a5fa':'#f87171']);
+  return items.map(([l,v,col])=>`<div class="cost-item"><div class="cost-lbl">${l}</div><div class="cost-val" style="color:${col}">${v}</div></div>`).join('');
+}
 
 // Archivos que el cliente subió con su solicitud desde la web (archivos.pedido_id, sql/034).
 function webFilesHTML(x){
@@ -6401,16 +6432,18 @@ async function saveO(id){
       setTimeout(()=>pedirResena(row.id),200);
       return;
     }
-    // En pedido nuevo (o sin aceptar): ofrecer envío del presupuesto por WhatsApp si el cliente tiene teléfono
-    if(cl.telefono && (!prevOrder || !prevOrder.aceptado)){
+    // En pedido nuevo o solicitud web recién presupuestada: ofrecer enviar enlace online, WhatsApp o email en 1 clic
+    if((!prevOrder || prevOrder.estado==='solicitud') && d.estado!=='solicitud' && (cl.telefono || cl.email || _hasShare)){
       const savedId=row.id;
       openModal(msh(t('save.saved'),`
         <div style="text-align:center;padding:8px 0 16px">
           <div style="font-size:44px;margin-bottom:10px">✅</div>
           <div style="font-size:16px;font-weight:800;color:var(--text2);margin-bottom:6px">${t('save.savedOk')}</div>
-          <div style="font-size:13px;color:var(--text4);margin-bottom:22px">${t('save.sendQuoteTo')} <b style="color:var(--text2)">${esc(cl.nombre)}</b>?</div>
-          <div style="display:flex;gap:10px;justify-content:center">
-            <button class="btn-primary" style="display:flex;align-items:center;gap:8px;padding:11px 22px" onclick="closeModal();sendWA('${savedId}')">${t('save.sendWhatsApp')}</button>
+          <div style="font-size:13px;color:var(--text4);margin-bottom:22px">${t('save.sendQuoteTo')} <b style="color:var(--text2)">${esc(cl.nombre||cl.email||'cliente')}</b>?</div>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            ${_hasShare?`<button class="btn-primary" style="display:flex;align-items:center;gap:8px;padding:11px 18px" onclick="closeModal();sharePresupuestoLink('${savedId}')">🔗 ${t('share.title')}</button>`:''}
+            ${cl.telefono?`<button class="${_hasShare?'btn-secondary':'btn-primary'}" style="display:flex;align-items:center;gap:8px;padding:11px 18px" onclick="closeModal();sendWA('${savedId}')">${t('save.sendWhatsApp')}</button>`:''}
+            ${cl.email?`<button class="btn-secondary" style="display:flex;align-items:center;gap:8px;padding:11px 18px" onclick="closeModal();sendPresupuestoEmail('${savedId}')">✉️ Email (PDF)</button>`:''}
             <button class="btn-secondary" onclick="closeModal()">${t('save.notNow')}</button>
           </div>
         </div>`));

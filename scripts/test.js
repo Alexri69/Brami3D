@@ -71,8 +71,9 @@ const code = [
     'pdf.depositPct':'Se abonará el {pct}% del importe ({v}) a la aceptación del pedido y el resto a la entrega.',
     'pdf.deposit100':'Se abonará el 100% del importe ({v}) a la aceptación del pedido.',
     'pdf.deposit0':'El importe total ({v}) se abonará a la entrega del pedido.',
-    'pdf.validity':'Presupuesto válido durante {d} días.'
-  } };`,
+    'pdf.validity':'Presupuesto válido durante {d} días.',
+    'pdf.taxIncl':'incluido'
+  }, en: { 'pdf.taxIncl':'included' } };`,
   extractFunction('t'),
   extractConstLine('ADMIN_EMAILS'),
   extractConstLine('isoDate'),
@@ -92,6 +93,7 @@ const code = [
   extractFunction('desgloseImpuestos'),
   extractFunction('precioCongelado'),
   extractFunction('textoCondicionesPago'),
+  extractFunction('etiquetaImpuestoPresupuesto'),
   extractConstLine('DENSIDADES'),
   extractFunction('normalizarMaterial'),
   extractFunction('densidadMaterial'),
@@ -605,4 +607,15 @@ test('ingresoNetoPedido y calcOrderCosts: impuesto incluido desglosa beneficio s
 test('saveConfigIntl: no llama a mapCfg(row) parcial para no borrar impuestoIncluido ni resenaUrl', () => {
   const fn = extractFunction('saveConfigIntl');
   assert.doesNotMatch(fn, /mapCfg\s*\(\s*row\s*\)/);
+});
+
+test('etiquetaImpuestoPresupuesto: aclara IGIC/IVA incluido o sumado en ES y EN', () => {
+  ctx.LANG = 'es';
+  assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 0 }), '');
+  assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 7, nombreImpuesto: 'IGIC', impuestoIncluido: true }), '(7% IGIC incluido)');
+  assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 7, nombreImpuesto: 'IGIC', impuestoIncluido: false }), '(+ 7% IGIC)');
+  assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 21, nombreImpuesto: 'IVA', tipoIva2: 5.2, nombreImpuesto2: 'RE', impuestoIncluido: false }), '(+ 21% IVA + 5.2% RE)');
+  ctx.LANG = 'en';
+  assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 7, nombreImpuesto: 'IGIC', impuestoIncluido: true }), '(7% IGIC included)');
+  ctx.LANG = 'es';
 });
