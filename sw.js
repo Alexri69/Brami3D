@@ -1,4 +1,4 @@
-const CACHE_NAME = 'b3d-cdn-v29';
+const CACHE_NAME = 'b3d-cdn-v30';
 
 // Recursos CDN externos, con versión exacta (deben coincidir con los <script>
 // de la app, que llevan SRI).
