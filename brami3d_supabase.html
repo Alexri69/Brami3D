@@ -2261,6 +2261,11 @@ async function loadAll(silent=false){
   _cache.filamentos = mapFilamentos(fi.data||[]);
   _cache.piezas     = mapPiezas(pz.data||[]);
   _cache.archivos   = ar.data||[];
+  if(_cache.archivos.some(a=>a.storage_path&&String(a.storage_path).includes('/solicitudes/'))){
+    sb.rpc('purgar_archivos_fantasma').then(async({data:n})=>{
+      if(n>0){ const {data}=await sb.from('archivos').select('*').eq('user_id',userId).order('created_at'); if(data){ _cache.archivos=data; render(); } }
+    }).catch(()=>{});
+  }
   _cache.gastos     = gs.data||[];
   _cache.cfg        = cfg.data ? mapCfg(cfg.data) : {costePorGramo:0.03,costePorHora:0.15,margen:30,moneda:'€',empresa:'',telefono:'',email:'',tipoIva:0,nombreImpuesto:'IVA',anticipoPct:50,validezDias:15,condicionesPago:''};
   if(cfg.data){ _hasWeb = ('web' in cfg.data); _hasCondPago = ('anticipo_pct' in cfg.data); _hasResena = ('resena_url' in cfg.data); _hasImpIncl = ('impuesto_incluido' in cfg.data); }
@@ -3227,6 +3232,13 @@ function congelarPreciosLineas(lineas,cfg){
 // de rollos ya se restan desde Gastos (si no, el filamento contaría dos veces).
 // El precio de cada pedido sí incluye el filamento (calcOrderCosts().tc).
 function costeProdBeneficio(c){ return Math.max(0,(c.tc||0)-(c.mc||0)); }
+// Ingreso neto del taller (sin IVA/IGIC recaudado cuando impuestoIncluido=true).
+function ingresoNetoPedido(precio,cfg){
+  const p=Math.round((Number(precio||0)+1e-9)*100)/100;
+  if(!cfg || cfg.impuestoIncluido!==true) return p;
+  const tt=Number(cfg.tipoIva||0)+Number(cfg.tipoIva2||0);
+  return tt>0 ? Math.round(p/(1+tt/100)*100)/100 : p;
+}
 function calcOrderCosts(order,cfg){
   let mc=0;
   if(order.lineas&&order.lineas.length>0){
@@ -3262,7 +3274,8 @@ function calcOrderCosts(order,cfg){
   else fp=tc*(1+(parseFloat(cfg.margen)||30)/100);
   // Redondear a céntimos: los totales deben cuadrar con lo que se muestra en cada fila
   fp=Math.round((fp+1e-9)*100)/100;
-  return{mc,ec,wc,pp,pd,tc,fp,profit:fp-tc};
+  const net=ingresoNetoPedido(fp,cfg);
+  return{mc,ec,wc,pp,pd,tc,fp,net,profit:net-tc};
 }
 
 // Texto de condiciones de pago de un presupuesto según la configuración del taller.
@@ -4276,7 +4289,7 @@ function generarInforme(){
   const pendientes = ordenes.filter(o=>o.estado==='pendiente');
   const imprimiendo = ordenes.filter(o=>o.estado==='imprimiendo');
 
-  const totIngresos = pagados.reduce((s,o)=>s+calcOrderCosts(o,cfg).fp,0);
+  const totIngresos = pagados.reduce((s,o)=>s+calcOrderCosts(o,cfg).net,0);
   const totCostes   = pagados.reduce((s,o)=>s+costeProdBeneficio(calcOrderCosts(o,cfg)),0);
   const beneficio   = totIngresos - totCostes;
   const margenMedio = totIngresos>0?((beneficio/totIngresos)*100):0;
@@ -4291,7 +4304,7 @@ function generarInforme(){
   pagados.forEach(o=>{
     const cl=_cache.clientes.find(x=>x.id===o.clienteId);
     const nombre=cl?.nombre||'Sin cliente';
-    clientesTotales[nombre]=(clientesTotales[nombre]||0)+calcOrderCosts(o,cfg).fp;
+    clientesTotales[nombre]=(clientesTotales[nombre]||0)+calcOrderCosts(o,cfg).net;
   });
   const topClientes=Object.entries(clientesTotales).sort((a,b)=>b[1]-a[1]).slice(0,5);
 
@@ -4400,7 +4413,7 @@ function generarInformeAnual(){
     const prefix=`${anio}-${String(i+1).padStart(2,'0')}`;
     const ordenes=_cache.pedidos.filter(o=>(o.fecha||'').startsWith(prefix));
     const cobrados=ordenes.filter(o=>o.cobrado===true);
-    const ingresos=cobrados.reduce((s,o)=>s+calcOrderCosts(o,cfg).fp,0);
+    const ingresos=cobrados.reduce((s,o)=>s+calcOrderCosts(o,cfg).net,0);
     const costes=cobrados.reduce((s,o)=>s+costeProdBeneficio(calcOrderCosts(o,cfg)),0);
     const gastos=(_cache.gastos||[]).filter(g=>(g.fecha||'').startsWith(prefix)).reduce((s,g)=>s+parseFloat(g.importe||0),0);
     const beneficio=ingresos-costes-gastos;
@@ -4487,7 +4500,7 @@ function initDashboardCharts(){
   _chartRetry=0;
   const cfg=_cache.cfg; const orders=_cache.pedidos; const mon=cfg.moneda||'\u20ac';
   const months={};
-  orders.forEach(o=>{const m=(o.fecha||'').slice(0,7);if(!m)return;if(!months[m])months[m]=0;if(o.cobrado===true)months[m]+=calcOrderCosts(o,cfg).fp;});
+  orders.forEach(o=>{const m=(o.fecha||'').slice(0,7);if(!m)return;if(!months[m])months[m]=0;if(o.cobrado===true)months[m]+=calcOrderCosts(o,cfg).net;});
   const mks=Object.keys(months).sort().slice(-7);
   const c1=$('ch-ingresos');
   if(c1){
@@ -4585,16 +4598,16 @@ function pgDashboard(){
   const cliNom=id=>(_cache.clientes.find(x=>x.id===id)||{}).nombre||'';
 
   const paid=orders.filter(o=>o.cobrado===true);
-  const totI=paid.reduce((s,o)=>s+C(o).fp,0);
+  const totI=paid.reduce((s,o)=>s+C(o).net,0);
   const totC=paid.reduce((s,o)=>s+costeProdBeneficio(C(o)),0);
   const totGastos=gastos.reduce((s,g)=>s+parseFloat(g.importe||0),0);
   const ben=totI-totC-totGastos, benBruto=totI-totC;
   const margenGlobal=totI>0?benBruto/totI*100:0;
   const mes=today().slice(0,7);
-  const ingMes=paid.filter(o=>(o.fecha||'').startsWith(mes)).reduce((s,o)=>s+C(o).fp,0);
-  const pendCount=orders.filter(o=>o.estado==='pendiente').length;
+  const ingMes=paid.filter(o=>(o.fecha||'').startsWith(mes)).reduce((s,o)=>s+C(o).net,0);
+  const pendCount=orders.filter(o=>o.estado==='pendiente'||(o.estado==='solicitud'&&o.aceptado===true)).length;
   const impCount=orders.filter(o=>o.estado==='imprimiendo').length;
-  const noCobrados=orders.filter(o=>o.cobrado!==true&&['pendiente','imprimiendo','terminado','entregado'].includes(o.estado));
+  const noCobrados=orders.filter(o=>o.cobrado!==true&&(['pendiente','imprimiendo','terminado','entregado'].includes(o.estado)||(o.estado==='solicitud'&&o.aceptado===true)));
   const porCobrar=noCobrados.reduce((s,o)=>s+C(o).fp,0);
   const conPres=orders.filter(o=>o.presNum), presCobrados=conPres.filter(o=>o.cobrado===true).length;
   const convRate=conPres.length?presCobrados/conPres.length*100:0;
@@ -4676,8 +4689,8 @@ ${kpiHTML(t('dash.totalOrders'),orders.length,'','#6366f1','🧾',"goTo('pedidos
   const byCli={}, byMat={};
   paid.forEach(o=>{
     const c=C(o), n=cliNom(o.clienteId)||'—', m=o.material||'—';
-    const a=byCli[n]||(byCli[n]={ing:0,ben:0,n:0}); a.ing+=c.fp; a.ben+=c.profit; a.n++;
-    const b=byMat[m]||(byMat[m]={ing:0,ben:0,n:0}); b.ing+=c.fp; b.ben+=c.profit; b.n++;
+    const a=byCli[n]||(byCli[n]={ing:0,ben:0,n:0}); a.ing+=c.net; a.ben+=c.profit; a.n++;
+    const b=byMat[m]||(byMat[m]={ing:0,ben:0,n:0}); b.ing+=c.net; b.ben+=c.profit; b.n++;
   });
   const topCli=Object.entries(byCli).sort((a,b)=>b[1].ben-a[1].ben).slice(0,5).map(([n,d])=>[n,d.ben,`${M(d.ing)} ${t('an.colIncome').toLowerCase()} · ${d.n} ${t('an.colOrders').toLowerCase()}`]);
   const topMat=Object.entries(byMat).sort((a,b)=>b[1].ben-a[1].ben).slice(0,6).map(([m,d])=>[m,d.ben,`${M(d.ing)} · ${t('an.colMargin').toLowerCase()} ${(d.ing>0?d.ben/d.ing*100:0).toFixed(0)}%`]);
@@ -5480,7 +5493,7 @@ function pgAgenda(){
   const hoy=today();
   const d7=new Date(); d7.setDate(d7.getDate()+7); const lim7=isoDate(d7);   // fecha local, no UTC
   // Por hacer/entregar: cualquier pedido no entregado (esté cobrado o no).
-  const pend=_cache.pedidos.filter(o=>o.estado!=='entregado' && o.estado!=='cobrado' && o.estado!=='solicitud');
+  const pend=_cache.pedidos.filter(o=>o.estado!=='entregado' && o.estado!=='cobrado' && (o.estado!=='solicitud' || o.aceptado===true));
   const conFecha=pend.filter(o=>o.fechaEntrega);
   const byDate=(a,b)=>a.fechaEntrega<b.fechaEntrega?-1:1;
   const atrasados=conFecha.filter(o=>o.fechaEntrega<hoy).sort(byDate);
@@ -5976,7 +5989,7 @@ function webFilesHTML(x){
   const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
   return `<section class="po-sec s-webfiles">
 <div class="po-sec-h"><span class="po-ico" aria-hidden="true">📎</span><div><div class="po-sec-t">${t('po.webFiles')}</div><div class="po-sec-s">${t('po.webFilesHint')}</div></div></div>
-${fs.map(f=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.is_image?'🖼️':'🧊'} ${esc(f.name)} <span style="color:var(--text4);font-size:11px">${kb(f.size||0)}</span></span><button type="button" class="btn-secondary sm" onclick="dlFile('${esc(f.id)}')">⬇️ ${t('arch.download')}</button></div>`).join('')}
+${fs.map(f=>`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border)"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.is_image?'🖼️':'🧊'} ${esc(f.name)} <span style="color:var(--text4);font-size:11px">${kb(f.size||0)}</span></span><button type="button" class="btn-secondary sm" onclick="dlFile('${esc(f.id)}')">⬇️ ${t('arch.download')}</button><button type="button" class="btn-icon" onclick="delFile('${esc(f.id)}')">🗑️</button></div>`).join('')}
 </section>`;
 }
 
@@ -6301,7 +6314,7 @@ async function saveO(id){
   const mainFilId=firstLinea.filamentoId&&firstLinea.filamentoId!=='__manual__'?firstLinea.filamentoId:null;
 
   let presNum=prevOrder?.presNum||'';
-  if(!id) presNum=await nextPresNum();
+  if(!id || (!presNum && prevOrder?.estado==='solicitud' && d.estado!=='solicitud')) presNum=await nextPresNum();
 
   const rowId = id || uid();
   // Upload foto if selected
@@ -6354,14 +6367,16 @@ async function saveO(id){
   row.id = rowId;
   const ok=await dbSave('pedidos',row);
   if(ok){
-    // Pedido nuevo ya guardado → descontar filamento y sumar horas de impresora.
-    if(!id){
-      if(await aplicarConsumoStock(_lineas,1)){
+    // Pedido nuevo o solicitud web que pasa a cola → descontar filamento y sumar horas de impresora.
+    const pasaDeSolicitud = Boolean(id && prevOrder?.estado==='solicitud' && d.estado!=='solicitud');
+    if(!id || pasaDeSolicitud){
+      if(!stockDesc && !_filDescHas(rowId) && await aplicarConsumoStock(_lineas,1)){
         // Guarda anti-doble-descuento (descontarFilamento al cobrar no vuelve a restar).
         _filDescAdd(rowId); stockDesc=true;
         if(_hasStockDesc) await dbSave('pedidos',{id:rowId,stock_descontado:true});
       }
-      if(tiempoTotal>0 && d.impresoraId) await ajustarHorasImpresora(d.impresoraId,tiempoTotal);
+      const teniaHorasImp = Boolean(prevOrder && prevOrder.impresoraId && (parseFloat(prevOrder.tiempoImpresion)||0)>0);
+      if(tiempoTotal>0 && d.impresoraId && !teniaHorasImp) await ajustarHorasImpresora(d.impresoraId,tiempoTotal);
     }
     // shareToken/precioPublico/aceptado se conservan del pedido previo: la BD no
     // los toca en este upsert, y si la caché los perdiera, el botón 🔗 generaría
@@ -6413,9 +6428,17 @@ function delO(id){
 }
 async function doDelO(id){
   const o=_cache.pedidos.find(x=>x.id===id);
+  const adjuntos=(_cache.archivos||[]).filter(f=>f.pedido_id===id);
   if(await dbDel('pedidos',id)){
-    // La foto vive en Storage: si no se borra aquí queda huérfana para siempre.
+    // La foto y los adjuntos de solicitud web viven en Storage: limpiarlos para no dejar huérfanos.
     if(o?.fotoPath){ try{ sb.storage.from('archivos').remove([o.fotoPath]); }catch(_){} }
+    if(adjuntos.length){
+      const paths=adjuntos.map(f=>f.storage_path).filter(Boolean);
+      if(paths.length){ try{ await sb.storage.from('archivos').remove(paths); }catch(_){} }
+      for(const f of adjuntos){ try{ await dbDel('archivos',f.id); }catch(_){} }
+      const adjIds=new Set(adjuntos.map(f=>f.id));
+      _cache.archivos=(_cache.archivos||[]).filter(f=>!adjIds.has(f.id));
+    }
     _cache.pedidos=_cache.pedidos.filter(x=>x.id!==id);
     // Pedido que aún no se imprimió (p. ej. presupuesto no aceptado): se devuelve
     // el filamento y las horas que se restaron al crearlo.
@@ -6646,7 +6669,7 @@ async function procFiles(fl){
 async function dlFile(id){
   const f=_cache.archivos.find(x=>x.id===id);if(!f)return;
   const {data,error}=await sb.storage.from('archivos').createSignedUrl(f.storage_path,60);
-  if(error){showToast('Error al descargar','err');return;}
+  if(error||!data?.signedUrl){showToast(t('arch.dlErr'),'err',6000);return;}
   const a=document.createElement('a');a.href=data.signedUrl;a.download=f.name;a.click();
 }
 
@@ -6829,7 +6852,7 @@ function pgCobros(){
 
   const pendientes=(_cache.pedidos||[]).filter(o=>{
     if(o.cobrado===true) return false;
-    return ['terminado','entregado','imprimiendo','pendiente'].includes(o.estado);
+    return ['terminado','entregado','imprimiendo','pendiente'].includes(o.estado) || (o.estado==='solicitud' && o.aceptado===true);
   }).map(o=>{
     const dias=o.fecha?Math.floor((hoy-new Date(o.fecha))/(1000*60*60*24)):0;
     return {...o, _dias:dias, _coste:calcOrderCosts(o,cfg).fp};
@@ -7875,7 +7898,8 @@ async function saveConfigIntl(){
   };
   const {error}=await sb.from('config').upsert(row,{onConflict:'user_id'});
   if(error){showToast('Error: '+error.message,'err');return;}
-  _cache.cfg={..._cache.cfg,...mapCfg(row)};
+  // Actualizar solo los campos de esta tarjeta para no pisar impuestoIncluido, resenaUrl, web ni condicionesPago.
+  _cache.cfg={..._cache.cfg,formatoFecha:row.formato_fecha,separadorDecimal:row.separador_decimal,prefijoPres:row.prefijo_presupuesto,prefijoFact:row.prefijo_factura,nombreImpuesto2:row.nombre_impuesto2,tipoIva2};
   const b=$('scb3');if(b){b.textContent='✅ '+t('common.saved');setTimeout(()=>{b.textContent=t('cfg.saveFormat');},2000);}
   showToast(t('cfg.formatSaved'),'ok');
 }

@@ -126,16 +126,23 @@ Deno.serve(async (req) => {
     });
     const pedidoId: string = ped[0].id;
 
+    // Limpieza oportunista de registros en `archivos` cuya subida firmada desde WP hubiera fallado (>2 min).
+    await rest("rpc/purgar_archivos_fantasma", {
+      method: "POST",
+      body: JSON.stringify({ p_uid: OWNER }),
+    }).catch(() => null);
+
     // 3) Archivos: fila en `archivos` + URL firmada de subida para cada uno.
     const files = Array.isArray(b.files) ? b.files.slice(0, MAX_FILES) : [];
     const uploads: Array<{ name: string; url: string }> = [];
-    for (const f of files) {
+    for (let idx = 0; idx < files.length; idx++) {
+      const f = files[idx];
       const name = txt(f?.name, 120).replace(/[\\/]/g, "_");
       const size = parseInt(String(f?.size)) || 0;
       const ext = (name.split(".").pop() || "").toLowerCase();
       if (!name || !EXT_OK.includes(ext) || size <= 0 || size > MAX_FILE_BYTES) continue;
       const safe = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]/g, "_");
-      const path = `${OWNER}/solicitudes/${pedidoId}/${safe}`;
+      const path = `${OWNER}/solicitudes/${pedidoId}/${idx + 1}_${safe}`;
       const r = await fetch(`${SUPABASE_URL}/storage/v1/object/upload/sign/archivos/${path}`, {
         method: "POST", headers: H, body: "{}",
       });

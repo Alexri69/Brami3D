@@ -79,6 +79,7 @@ const code = [
   extractFunction('calcLineasTotals'),
   extractFunction('costeGramoFil'),
   extractFunction('congelarPreciosLineas'),
+  extractFunction('ingresoNetoPedido'),
   extractFunction('calcOrderCosts'),
   extractFunction('tipoFacturaAEAT'),
   extractFunction('codigoImpuestoAEAT'),
@@ -580,5 +581,28 @@ test('webFilesHTML: solo pinta los archivos de ese pedido y escapa el nombre', (
   assert.match(h, /pieza&lt;b&gt;\.stl/);
   assert.match(h, /2\.0 MB/);
   assert.match(h, /dlFile\('a1'\)/);
+  assert.match(h, /delFile\('a1'\)/);
   assert.doesNotMatch(h, /otra\.stl/);
+});
+
+test('ingresoNetoPedido y calcOrderCosts: impuesto incluido desglosa beneficio sobre la base sin impuesto', () => {
+  ctx._cache.filamentos = []; ctx._cache.impresoras = [];
+  // 107 € con 7% IGIC incluido y coste 30 € → ingreso neto 100 €, beneficio 70 € (no 77 €)
+  const cfgIncl = { costePorGramo: 0.30, costePorHora: 0, margen: 30, tipoIva: 7, impuestoIncluido: true };
+  const cIncl = ctx.calcOrderCosts({ peso: 100, tiempoImpresion: 0, precioFinal: 107 }, cfgIncl);
+  approx(cIncl.fp, 107);
+  approx(cIncl.net, 100);
+  approx(cIncl.profit, 70);
+
+  // Con impuesto NO incluido (se suma encima en factura): fp = 100 € ya es la base neta → beneficio 70 €
+  const cfgAdd = { costePorGramo: 0.30, costePorHora: 0, margen: 30, tipoIva: 7, impuestoIncluido: false };
+  const cAdd = ctx.calcOrderCosts({ peso: 100, tiempoImpresion: 0, precioFinal: 100 }, cfgAdd);
+  approx(cAdd.fp, 100);
+  approx(cAdd.net, 100);
+  approx(cAdd.profit, 70);
+});
+
+test('saveConfigIntl: no llama a mapCfg(row) parcial para no borrar impuestoIncluido ni resenaUrl', () => {
+  const fn = extractFunction('saveConfigIntl');
+  assert.doesNotMatch(fn, /mapCfg\s*\(\s*row\s*\)/);
 });
