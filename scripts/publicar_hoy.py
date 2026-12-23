@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Publica los posts de social/plan.json cuya fecha sea HOY (o anterior) y sigan
-'pendiente'. Pensado para correr a diario en GitHub Actions y/o desde local.
+Publica los posts de social/plan.json cuya fecha sea HOY (desde las 19:00 UTC) o
+anterior y sigan 'pendiente'. Pensado para correr a diario en GitHub Actions y/o desde local.
 Publica cada pieza tanto en REELS/FEED como en HISTORIAS (Stories 24h) de
 Instagram y Facebook.
 
@@ -16,10 +16,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = os.path.join(ROOT, "social", "plan.json")
 
 
-def hoy_es():
-    # Hora de Canarias (UTC+0 en invierno) / Espana (UTC+1 en invierno).
-    # Usamos UTC+0 para que el cron de las 17:00 UTC coincida siempre con el dia natural.
-    return datetime.datetime.now(datetime.timezone.utc).date()
+# Un post vence a las 19:00 UTC de su fecha (el disparo bueno es el de Supabase,
+# 19:30 UTC). GitHub retrasa horas su cron de respaldo (19:23): si arranca ya
+# pasada la medianoche, NO debe adelantar el post del dia nuevo a la madrugada;
+# solo recupera los que quedaron pendientes de dias anteriores.
+HORA_PUBLICACION_UTC = 19
+
+
+def dia_publicable(ahora=None):
+    ahora = ahora or datetime.datetime.now(datetime.timezone.utc)
+    return (ahora - datetime.timedelta(hours=HORA_PUBLICACION_UTC)).date()
 
 
 def guardar(plan):
@@ -45,7 +51,7 @@ def main():
     a = ap.parse_args()
     env = publicar.load_env()
     plan = json.load(open(PLAN, encoding="utf-8"))
-    hoy = hoy_es()
+    hoy = dia_publicable()
 
     pend = []
     for p in plan:
@@ -59,7 +65,7 @@ def main():
                 pend.append(p)
 
     if not pend:
-        print(f"Nada que publicar (hoy={hoy}).")
+        print(f"Nada que publicar (vencidos hasta {hoy}).")
         return
 
     fallo = False

@@ -6,6 +6,13 @@
 // No envía emails a los usuarios. Deja latido en cron_heartbeat (lo vigila
 // verificar-crons.yml) y avisa al owner por email si revienta.
 //
+// Incluye también el registro fiscal (facturas_registro, facturas_eventos) y los
+// contadores: son de solo consulta, la app no los restaura (son inmutables).
+//
+// Modo semanal (body {"semanal":true}, cron de sql/037): NO toca Storage; envía
+// por correo al owner la copia SOLO de la cuenta del taller (SOLICITUD_USER_ID),
+// para tener una copia fuera de Supabase. Latido propio: "copia-semanal".
+//
 // Auth: NO lleva token de usuario (es un cron). "Verify JWT" debe estar OFF.
 // Protección OBLIGATORIA: secreto CRON_SECRET (cabecera x-cron-secret).
 // (SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase solos.)
@@ -16,6 +23,9 @@ const CRON_SECRET = Deno.env.get("CRON_SECRET") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "";
 
 const TABLAS = ["clientes", "pedidos", "impresoras", "filamentos", "piezas", "archivos", "gastos"];
+const FISCALES = ["facturas_registro", "facturas_eventos", "contadores"];
+const TALLER_UID = Deno.env.get("SOLICITUD_USER_ID") || "";
+const OWNER = "brami3d@gmail.com";
 const CONSERVAR = 3; // backups por usuario
 const H = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` };
 
@@ -23,7 +33,7 @@ async function fetchAll(tabla: string, uid: string) {
   const rows: unknown[] = [];
   // Orden estable para que la paginación no salte ni repita filas; si una
   // lectura falla se lanza (cuenta como fallo) en vez de guardar un backup cojo.
-  const orden = tabla === "config" ? "user_id" : "id";
+  const orden = tabla === "config" ? "user_id" : tabla === "contadores" ? "tipo,anio" : "id";
   for (let offset = 0; ; offset += 1000) {
     const r = await fetch(
       `${SUPABASE_URL}/rest/v1/${tabla}?user_id=eq.${uid}&select=*&order=${orden}&limit=1000&offset=${offset}`,
@@ -37,11 +47,60 @@ async function fetchAll(tabla: string, uid: string) {
   return rows;
 }
 
-async function latido(resultado: unknown) {
+async function reunirDatos(uid: string) {
+  const data: Record<string, unknown> = {};
+  let filas = 0;
+  for (const t of [...TABLAS, ...FISCALES]) {
+    const rows = await fetchAll(t, uid);
+    data[t] = rows;
+    if (TABLAS.includes(t) || t === "facturas_registro") filas += rows.length;
+  }
+  const cfgRows = await fetchAll("config", uid);
+  data.config = cfgRows[0] || {};
+  return { data, filas };
+}
+
+function base64Utf8(s: string) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+
+async function copiaSemanal() {
+  if (!TALLER_UID || !RESEND) throw new Error("copia semanal: falta SOLICITUD_USER_ID o RESEND_API_KEY");
+  const { data, filas } = await reunirDatos(TALLER_UID);
+  if (!filas) throw new Error("copia semanal: la cuenta del taller no devuelve datos");
+  const n = (t: string) => (data[t] as unknown[]).length;
+  const hoy = new Date().toISOString().slice(0, 10);
+  const payload = {
+    app: "Brami3D", schema_version: 1, exported_at: new Date().toISOString(),
+    origen: "copia-semanal-taller", user_id: TALLER_UID, data,
+  };
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: "Brami3D <hola@brami3d.app>", to: OWNER,
+      subject: `Copia semanal de Brami3D (${hoy})`,
+      text: `Copia de seguridad del taller, adjunta.\n\n` +
+        `Clientes: ${n("clientes")}\nPedidos: ${n("pedidos")}\nFacturas: ${n("facturas_registro")}\n` +
+        `Gastos: ${n("gastos")}\nFilamentos: ${n("filamentos")}\n\n` +
+        `Guarde este correo. Se restaura en la app: Configuración → Copia de seguridad → Restaurar. ` +
+        `Las facturas van incluidas para consulta; la app no las reescribe.\n\n` +
+        `Contiene datos de clientes: no la reenvíe.`,
+      attachments: [{ filename: `brami3d-copia-${hoy}.json`, content: base64Utf8(JSON.stringify(payload)) }],
+    }),
+  });
+  if (!r.ok) throw new Error(`copia semanal: Resend HTTP ${r.status}`);
+  return { clientes: n("clientes"), pedidos: n("pedidos"), facturas: n("facturas_registro") };
+}
+
+async function latido(resultado: unknown, nombre = "backup-mensual") {
   await fetch(`${SUPABASE_URL}/rest/v1/cron_heartbeat?on_conflict=nombre`, {
     method: "POST",
     headers: { ...H, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify({ nombre: "backup-mensual", ultimo: new Date().toISOString(), resultado }),
+    body: JSON.stringify({ nombre, ultimo: new Date().toISOString(), resultado }),
   }).catch(() => {});
 }
 
@@ -65,6 +124,13 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json" } });
 
   try {
+    const body = await req.json().catch(() => ({}));
+    if (body?.semanal === true) {
+      const resumen = await copiaSemanal();
+      await latido(resumen, "copia-semanal");
+      return json({ ok: true, ...resumen });
+    }
+
     // 1) Listar usuarios (Admin API, paginado).
     const ahora = Date.now();
     type U = { id: string; email?: string; banned_until?: string | null };
@@ -90,15 +156,7 @@ Deno.serve(async (req) => {
       try {
         // 2) Reunir los datos de negocio del usuario (formato del backup manual:
         //    la restauración de la app acepta claves en forma de BD).
-        const data: Record<string, unknown> = {};
-        let filas = 0;
-        for (const t of TABLAS) {
-          const rows = await fetchAll(t, u.id);
-          data[t] = rows;
-          filas += rows.length;
-        }
-        const cfgRows = await fetchAll("config", u.id);
-        data.config = cfgRows[0] || {};
+        const { data, filas } = await reunirDatos(u.id);
         if (filas === 0) { vacios++; continue; }   // cuenta vacía → sin backup
 
         const payload = {

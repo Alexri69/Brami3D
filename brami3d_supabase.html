@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Brami3D</title>
+<meta property="og:title" content="Brami3D · Gestión para talleres de impresión 3D">
+<meta property="og:description" content="Pedidos, filamento, costes y facturas en una sola app.">
+<meta property="og:image" content="https://app.brami3d.app/og-image.png">
+<meta property="og:type" content="website">
 <!-- Consent-gated GA4 (RGPD / LOPDGDD). Loads only after user accepts. -->
 <script>
 (function(){
@@ -2800,8 +2804,7 @@ function toggleSb(){
   buildNav();  // alterna entre acordeón (expandido) y lista plana de iconos (colapsado)
   document.querySelectorAll('.nl').forEach(e=>e.style.display=SB_OPEN?'':'none');
   const bl=$('brand-lbl');if(bl)bl.style.display=SB_OPEN?'':'none';
-  $('logout-lbl').style.display=SB_OPEN?'':'none';
-  $('user-lbl').style.display=SB_OPEN?'':'none';
+  const ll=$('logout-lbl');if(ll)ll.style.display=SB_OPEN?'':'none';
 }
 
 function refreshAlerts(){
@@ -6970,6 +6973,7 @@ async function cargarRegistroFiscal(){
     ]);
     if(e1) throw e1;
     if(e2) throw e2;
+    if(!$('regf-list')) return;   // se cambió de pantalla mientras cargaba
     const R=regs||[], E=evts||[];
     _regRows=R;   // para abrirRectificativa/emitirRectificativa
 
@@ -7035,7 +7039,8 @@ async function cargarRegistroFiscal(){
     }
   } catch(e){
     console.error('cargarRegistroFiscal',e);
-    $('regf-list').innerHTML=`<div style="background:#7f1d1d;color:#fecaca;border-radius:8px;padding:10px 14px">Error cargando registros: ${esc(e.message||e)}</div>`;
+    const regErr=$('regf-list'); if(!regErr) return;
+    regErr.innerHTML=`<div style="background:#7f1d1d;color:#fecaca;border-radius:8px;padding:10px 14px">Error cargando registros: ${esc(e.message||e)}</div>`;
   }
 }
 

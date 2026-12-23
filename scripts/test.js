@@ -619,3 +619,8 @@ test('etiquetaImpuestoPresupuesto: aclara IGIC/IVA incluido o sumado en ES y EN'
   assert.equal(ctx.etiquetaImpuestoPresupuesto({ tipoIva: 7, nombreImpuesto: 'IGIC', impuestoIncluido: true }), '(7% IGIC included)');
   ctx.LANG = 'es';
 });
+
+test('toggleSb y cargarRegistroFiscal: no fallan si falta el elemento o se cambia de pantalla', () => {
+  assert.doesNotMatch(extractFunction('toggleSb'), /\$\('[a-z-]+-lbl'\)\.style/);
+  assert.doesNotMatch(extractFunction('cargarRegistroFiscal'), /\$\('regf-list'\)\.innerHTML/);
+});
