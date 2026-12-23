@@ -987,6 +987,7 @@ let _hasImpIncl = false;  // ¿existe config.impuesto_incluido (precios con impu
 let _hasResena = false;   // ¿existe config.resena_url (enlace de reseñas de Google)? (migración sql/035)
 let _hasWeb = false;      // ¿existe config.web (web del taller en el enlace público)? (migración sql/028)
 let _hasCondPago = false; // ¿existen config.anticipo_pct / validez_dias / condiciones_pago? (migración sql/032)
+let _hasResenaSeg = false; // ¿existen pedidos.entregado_en, clientes.resena_estado y config.resena_firma? (migración sql/038)
 let _hasStockDesc = false; // ¿existe pedidos.stock_descontado? (migración sql/021)
 const MANT_DEFAULT = 250; // horas por defecto entre mantenimientos
 
@@ -1883,6 +1884,7 @@ function _unmapForDb(table, r){
       }
       // Por defecto true: un pedido restaurado de backup ya descontó su stock
       // en su día; si no viene la marca, mejor no volver a restar al cobrarlo.
+      if(_hasResenaSeg) o.entregado_en=r.entregadoEn??r.entregado_en??null;
       if(_hasStockDesc) o.stock_descontado=(r.stockDescontado??r.stock_descontado)!==false;
       return o;
     }
@@ -1910,6 +1912,7 @@ function _unmapCfgForDb(c){
     formato_fecha:c.formatoFecha??c.formato_fecha, separador_decimal:c.separadorDecimal??c.separador_decimal, prefijo_presupuesto:c.prefijoPres??c.prefijo_presupuesto, prefijo_factura:c.prefijoFact??c.prefijo_factura,
     ...(_hasWeb && c.web!==undefined ? {web:c.web||''} : {}),
     ...(_hasResena && (c.resenaUrl!==undefined||c.resena_url!==undefined) ? {resena_url:c.resenaUrl??c.resena_url??''} : {}),
+    ...(_hasResenaSeg && (c.resenaFirma!==undefined||c.resena_firma!==undefined) ? {resena_firma:c.resenaFirma??c.resena_firma??''} : {}),
     ...(_hasImpIncl && (c.impuestoIncluido!==undefined||c.impuesto_incluido!==undefined) ? {impuesto_incluido:(c.impuestoIncluido??c.impuesto_incluido)===true} : {}),
     ...(_hasCondPago ? {
       anticipo_pct:c.anticipoPct??c.anticipo_pct??50,
@@ -2256,6 +2259,9 @@ async function loadAll(silent=false){
     try { const {error}=await sb.from('pedidos').select('stock_descontado').limit(1); _hasStockDesc=!error; } catch(_){ _hasStockDesc=false; }
   }
 
+  if(p.data && p.data.length) _hasResenaSeg = ('entregado_en' in p.data[0]);
+  else { try { const {error}=await sb.from('pedidos').select('entregado_en').limit(1); _hasResenaSeg=!error; } catch(_){ _hasResenaSeg=false; } }
+
   _cache.impresoras = mapImpresoras(im.data||[]);
   if(im.data && im.data.length){ _hasMant = ('mantenimiento_cada' in im.data[0]); _hasCosteHora = ('coste_hora' in im.data[0]); }
   else {
@@ -2334,6 +2340,7 @@ function mapPedidos(rows){ return rows.map(r=>({
   shareToken:r.share_token||null, precioPublico:r.precio_publico!=null?parseFloat(r.precio_publico):null,
   aceptado:r.aceptado||false, aceptadoFecha:r.aceptado_fecha||null,
   stockDescontado:r.stock_descontado||false,
+  entregadoEn:r.entregado_en||null,
   createdAt:r.created_at||null
 }));}
 
@@ -2358,7 +2365,7 @@ function mapPiezas(rows){ return rows.map(r=>({
 function mapCfg(r){ return {
   costePorGramo:r.coste_por_gramo,costePorHora:r.coste_por_hora,
   margen:r.margen,moneda:r.moneda,empresa:r.empresa,telefono:r.telefono,email:r.email,
-  nif:r.nif||'', direccion:r.direccion||'', logo:r.logo||'', web:r.web||'', resenaUrl:r.resena_url||'', impuestoIncluido:r.impuesto_incluido===true,
+  nif:r.nif||'', direccion:r.direccion||'', logo:r.logo||'', web:r.web||'', resenaUrl:r.resena_url||'', resenaFirma:r.resena_firma||'', impuestoIncluido:r.impuesto_incluido===true,
   anticipoPct:r.anticipo_pct!=null?Number(r.anticipo_pct):50,
   validezDias:r.validez_dias!=null?Number(r.validez_dias):15,
   condicionesPago:r.condiciones_pago||'',
@@ -4061,6 +4068,42 @@ async function _enviarAvisoListoEmail(id){
   if(ok) closeModal();
 }
 
+// Clientes a los que toca pedir reseña: su último pedido se entregó hace entre 3 y
+// 90 días, tienen teléfono o email y aún no se les ha pedido ni se han descartado.
+const RESENA_DIAS_MIN=3, RESENA_DIAS_MAX=90;
+function resenasPendientes(pedidos,clientes,ahora){
+  const ult=new Map();
+  for(const o of (pedidos||[])){
+    if(o.estado!=='entregado'||!o.entregadoEn||!o.clienteId) continue;
+    const ts=new Date(o.entregadoEn).getTime(); if(!isFinite(ts)) continue;
+    const u=ult.get(o.clienteId); if(!u||ts>u.ts) ult.set(o.clienteId,{o,ts});
+  }
+  const res=[];
+  for(const cl of (clientes||[])){
+    const u=ult.get(cl.id); if(!u||cl.resena_estado||!(cl.telefono||cl.email)) continue;
+    const dias=Math.floor((ahora-u.ts)/864e5);
+    if(dias>=RESENA_DIAS_MIN&&dias<=RESENA_DIAS_MAX) res.push({cl,o:u.o,dias});
+  }
+  return res.sort((a,b)=>a.dias-b.dias);
+}
+function resenaMensaje(o,cl,cfg){
+  const n=String((cl||{}).nombre||'').replace(/\s+\d{3,}\s*$/,'').trim(), f=String((cfg||{}).resenaFirma||'').trim(), e=brandFooterName(cfg);
+  return t('rev.hola',{n:n?', '+n:''})+'\n\n'
+    +(f?t('rev.soyYo',{n:f,e}):t('rev.soyEmp',{e}))+' '+t('rev.q',{p:o.proyecto||'3D'})+'\n\n'
+    +t('rev.ask',{g:/^https:\/\/([^/]*\.)?(g\.page|google\.[a-z.]+|goo\.gl)\//i.test(resenaUrl(cfg))?t('rev.enGoogle'):''})+'\n⭐ '+resenaUrl(cfg)+'\n\n'+t('rev.bad')+'\n\n'+t('rev.gracias');
+}
+async function marcarResena(clienteId,estado){
+  if(!_hasResenaSeg) return;
+  const cl=_cache.clientes.find(x=>x.id===clienteId); if(!cl) return;
+  const row={id:cl.id,nombre:cl.nombre,resena_estado:estado,resena_fecha:new Date().toISOString()};
+  if(await dbSave('clientes',row)){
+    _cache.clientes=_cache.clientes.map(x=>x.id===clienteId?{...x,...row}:x);
+    saveLocalCache('clientes'); render();
+    showToast(t(estado==='pedida'?'rev.marcada':'rev.descartada'),'ok');
+  }
+}
+function _enviarResenaWA(ph,clienteId){ _enviarAvisoListoWA(ph); marcarResena(clienteId,'pedida'); }
+
 // Pedir reseña al cliente cuando el pedido está entregado (WhatsApp, email o copiar).
 function pedirResena(id){
   const o=_cache.pedidos.find(x=>x.id===id); if(!o) return;
@@ -4068,15 +4111,16 @@ function pedirResena(id){
   const url=resenaUrl(cfg);
   if(!url){ showToast(t('rev.noUrl'),'err',6000); return; }
   const cl=_cache.clientes.find(x=>x.id===o.clienteId)||{};
-  const saludo=t('email.hi')+(cl.nombre?' '+cl.nombre:'');
-  const msg=`${saludo} 👋\n\n${t('rev.intro',{p:o.proyecto})}\n⭐ ${url}\n\n${t('rev.thanks')}\n${brandFooterName(cfg)}`;
+  const msg=resenaMensaje(o,cl,cfg);
+  const yaPedida=cl.resena_estado==='pedida'&&cl.resena_fecha?`<div style="font-size:12px;color:#fbbf24;font-weight:700">${t('rev.ya',{f:new Date(cl.resena_fecha).toLocaleDateString(LANG==='en'?'en-GB':'es-ES')})}</div>`:'';
   let ph=(cl.telefono||'').replace(/[^\d+]/g,'');
   if(ph&&!ph.startsWith('+')){ph=ph.startsWith('34')?'+'+ph:'+34'+ph;}
   openModal(msh(t('rev.title'),`
     <div style="display:flex;flex-direction:column;gap:12px;padding:4px 0">
+      ${yaPedida}
       <div style="font-size:13px;color:var(--text4);line-height:1.5">${t('ped.readyHint')}</div>
       <textarea id="ready-msg-txt" rows="7" style="width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg4);color:var(--text2);font-size:13px;line-height:1.5;font-family:inherit">${esc(msg)}</textarea>
-      ${ph?`<button class="btn-primary" style="justify-content:center;background:#16a34a" onclick="_enviarAvisoListoWA('${esc(ph)}')">${t('share.openWa')}</button>`:''}
+      ${ph?`<button class="btn-primary" style="justify-content:center;background:#16a34a" onclick="_enviarResenaWA('${esc(ph)}','${esc(cl.id||'')}')">${t('share.openWa')}</button>`:''}
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <input id="ready-email-to" type="email" value="${esc(cl.email||'')}" placeholder="cliente@email.com" style="flex:1;min-width:170px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg4);color:var(--text2);font-size:13px">
         <button class="btn-secondary" id="ready-email-btn" onclick="_enviarResenaEmail('${esc(o.id)}')">${t('ped.readySendEmail')}</button>
@@ -4095,7 +4139,7 @@ async function _enviarResenaEmail(id){
   setLoading('ready-email-btn',true);
   const ok=await _sendViaEdge(null,{to,subject:t('rev.subj',{p:o.proyecto}),text});
   setLoading('ready-email-btn',false,t('ped.readySendEmail'));
-  if(ok) closeModal();
+  if(ok){ closeModal(); marcarResena(o.clienteId,'pedida'); }
 }
 
 function sendFacturaEmail(id){ return _conFacturaLock(id, ()=>_sendFacturaEmail(id)); }
@@ -4685,6 +4729,9 @@ ${kpiHTML(t('dash.totalOrders'),orders.length,'','#6366f1','🧾',"goTo('pedidos
     sinCobrar.slice(0,MAXA).map(o=>{ const d=dias(o.fecha); return filaPed(o,'#10b981',`<span style="color:${d>=14?'#f87171':'#fbbf24'};font-weight:700">⏱ ${nDias(d)}</span>`,t('dash.collect')); }).join('')+mas(sinCobrar.length,'cobros')));
   if(pendOld.length) alertas.push(panel('#ef4444','⏰',t('dash.staleOrders'),t('dash.staleSub'),pendOld.length,
     pendOld.slice(0,MAXA).map(o=>filaPed(o,'#ef4444',`<span style="color:#f87171;font-weight:700">⏱ ${nDias(dias(o.fecha))}</span>`,t('dash.update'))).join('')+mas(pendOld.length,'pedidos')));
+  const resenas=_hasResenaSeg&&resenaUrl(cfg)?resenasPendientes(orders,_cache.clientes,Date.now()):[];
+  if(resenas.length) alertas.push(panel('#facc15','⭐',t('rev.panel'),t('rev.panelSub'),resenas.length,
+    resenas.slice(0,MAXA).map(r=>`<div class="al-row">${miniPedido(r.o,'sm')}<div class="al-main"><div class="al-t">${esc(r.cl.nombre||'—')}</div><div class="al-m"><span>${esc(r.o.proyecto||'—')}</span><span>📦 ${nDias(r.dias)}</span></div></div><div class="al-end"><button class="al-btn" style="--c:#facc15" onclick="pedirResena('${r.o.id}')">${t('rev.pedir')}</button><button class="al-btn" style="--c:#94a3b8" onclick="marcarResena('${r.cl.id}','descartada')" title="${t('rev.tDescartar')}" aria-label="${t('rev.tDescartar')}">✕</button></div></div>`).join('')));
   if(lowFils.length) alertas.push(panel('#f59e0b','🧵',t('dash.lowFilament'),t('dash.lowSub'),lowFils.length,
     lowFils.slice(0,MAXA).map(f=>{ const g=parseFloat(f.pesoRestante)||0, pct=Math.max(2,Math.min(g/10,100)), col=g<50?'#ef4444':'#f59e0b';
       return `<div class="al-row"><span class="al-dot" style="background:${esc(f.color||'#888')}"></span><div class="al-main"><div class="al-t">${esc(f.tipo)} · ${esc(f.marca)}</div><div class="fx-track" style="height:6px;margin-top:7px"><i style="width:${pct}%;background:${col}"></i></div></div><div class="al-end"><b style="color:${col}">${g.toFixed(0)} g</b><button class="al-btn" style="--c:#f59e0b" onclick="goTo('filamentos')">${t('dash.restock')}</button></div></div>`; }).join('')+mas(lowFils.length,'filamentos')));
@@ -6429,7 +6476,7 @@ async function saveO(id){
       return;
     }
     // Si acaba de pasar a "entregado" y hay enlace de reseñas, ofrecer pedir la reseña.
-    if(prevOrder && prevOrder.estado!=='entregado' && d.estado==='entregado' && resenaUrl(_cache.cfg) && (cl.telefono||cl.email)){
+    if(prevOrder && prevOrder.estado!=='entregado' && d.estado==='entregado' && !_hasResenaSeg && resenaUrl(_cache.cfg) && (cl.telefono||cl.email)){
       closeModal();
       showToast(t('save.saved'),'ok');
       setTimeout(()=>pedirResena(row.id),200);
@@ -7782,6 +7829,7 @@ ${fld(t('cfg.bizPhone'),'biz_telefono',cfg.telefono||'')}
 ${fld(t('cfg.bizEmail'),'biz_email',cfg.email||'')}
 ${fld(t('cfg.bizWeb'),'biz_web',cfg.web||'','url')}
 ${fld(t('cfg.bizReview'),'biz_resena',cfg.resenaUrl||'','url')}
+${_hasResenaSeg?fld(t('cfg.bizReviewSign'),'biz_resenaFirma',cfg.resenaFirma||''):''}
 <p style="font-size:11px;color:var(--text4);margin-top:-8px;line-height:1.5">${t('cfg.bizReviewHint')}</p>
 <div style="border-top:1px solid var(--border);margin:14px 0;padding-top:14px">
   <div style="font-size:12px;color:var(--text2);font-weight:700;margin-bottom:10px">${t('cfg.quoteTermsSec')}</div>
@@ -7943,7 +7991,7 @@ async function saveConfigIntl(){
 }
 
 async function saveBiz(){
-  const d=gfd(['biz_empresa','biz_nif','biz_direccion','biz_telefono','biz_email','biz_web','biz_resena','biz_anticipoPct','biz_validezDias','biz_condicionesPago']);
+  const d=gfd(['biz_empresa','biz_nif','biz_direccion','biz_telefono','biz_email','biz_web','biz_resena','biz_resenaFirma','biz_anticipoPct','biz_validezDias','biz_condicionesPago']);
   // Logo: mantiene el pendiente cargado en _pendingLogo si hay uno, si no el actual de cfg
   const logoFinal = (_pendingLogo!==undefined) ? _pendingLogo : (_cache.cfg.logo||'');
   const anticipoPct = numVal(d.biz_anticipoPct,{min:0,max:100,def:50});
@@ -7961,6 +8009,8 @@ async function saveBiz(){
   if(resenaUrl && !_urlResenaOk(resenaUrl)){ showToast(t('cfg.bizReviewBad'),'err'); return; }
   if(_hasResena) row.resena_url=resenaUrl||null;
   else if(resenaUrl) showToast(t('cfg.bizReviewNoCol'),'err');
+  const resenaFirma=String(d.biz_resenaFirma||'').trim().slice(0,60);
+  if(_hasResenaSeg) row.resena_firma=resenaFirma||null;
   if(_hasCondPago){
     row.anticipo_pct=anticipoPct;
     row.validez_dias=validezDias;
@@ -7968,7 +8018,7 @@ async function saveBiz(){
   }
   const {error}=await sb.from('config').upsert(row,{onConflict:'user_id'});
   if(error){showToast('Error: '+error.message,'err');return;}
-  _cache.cfg={..._cache.cfg,empresa:d.biz_empresa,nif:d.biz_nif,direccion:d.biz_direccion,telefono:d.biz_telefono,email:d.biz_email,logo:logoFinal,anticipoPct,validezDias,condicionesPago,...(_hasWeb?{web}:{}),...(_hasResena?{resenaUrl}:{})};
+  _cache.cfg={..._cache.cfg,empresa:d.biz_empresa,nif:d.biz_nif,direccion:d.biz_direccion,telefono:d.biz_telefono,email:d.biz_email,logo:logoFinal,anticipoPct,validezDias,condicionesPago,...(_hasWeb?{web}:{}),...(_hasResena?{resenaUrl}:{}),...(_hasResenaSeg?{resenaFirma}:{})};
   _pendingLogo=undefined;
   refreshBizHeader();
   const b=$('scb2');if(b){b.textContent='✅ '+t('common.saved');setTimeout(()=>{b.textContent=t('cfg.saveBiz');},2000);}

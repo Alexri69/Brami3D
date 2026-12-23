@@ -624,3 +624,23 @@ test('toggleSb y cargarRegistroFiscal: no fallan si falta el elemento o se cambi
   assert.doesNotMatch(extractFunction('toggleSb'), /\$\('[a-z-]+-lbl'\)\.style/);
   assert.doesNotMatch(extractFunction('cargarRegistroFiscal'), /\$\('regf-list'\)\.innerHTML/);
 });
+
+test('resenasPendientes: 3-90 días, último pedido del cliente, sin repetir ni descartados', () => {
+  const fn = new Function(`const RESENA_DIAS_MIN=3, RESENA_DIAS_MAX=90; ${extractFunction('resenasPendientes')}; return resenasPendientes;`)();
+  const hoy = Date.parse('2026-12-23T12:00:00Z');
+  const hace = (d) => new Date(hoy - d * 864e5).toISOString();
+  const ped = (id, clienteId, d, estado = 'entregado') => ({ id, clienteId, estado, entregadoEn: d == null ? null : hace(d) });
+  const cl = (id, x = {}) => ({ id, telefono: '600000000', ...x });
+  const pedidos = [ped(1, 'a', 10), ped(2, 'a', 5), ped(3, 'b', 1), ped(4, 'c', 91), ped(5, 'd', 8), ped(6, 'e', 8),
+    ped(7, 'f', 8), ped(8, 'g', null), ped(9, 'h', 3), ped(10, 'i', 20), ped(11, 'i', 1), ped(12, 'j', 9, 'terminado')];
+  const clientes = [cl('a'), cl('b'), cl('c'), cl('d', { resena_estado: 'pedida' }), cl('e', { resena_estado: 'descartada' }),
+    cl('f', { telefono: '' }), cl('g'), cl('h'), cl('i'), cl('j')];
+  assert.deepEqual(fn(pedidos, clientes, hoy).map((r) => [r.cl.id, r.o.id, r.dias]), [['h', 9, 3], ['a', 2, 5]]);
+});
+
+test('resenaMensaje: saluda sin el número de conductor y firma según la configuración', () => {
+  const fn = new Function('t', 'brandFooterName', 'resenaUrl', `${extractFunction('resenaMensaje')}; return resenaMensaje;`)(
+    (k, v) => k + JSON.stringify(v || {}), () => 'Taller', () => 'https://x');
+  assert.match(fn({ proyecto: 'P' }, { nombre: 'Miguel 12920' }, { resenaFirma: 'Alex' }), /rev\.hola\{"n":", Miguel"\}[\s\S]*rev\.soyYo\{"n":"Alex","e":"Taller"\}/);
+  assert.match(fn({ proyecto: 'P' }, {}, {}), /rev\.hola\{"n":""\}[\s\S]*rev\.soyEmp/);
+});
