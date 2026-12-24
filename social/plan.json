@@ -630,9 +630,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/dic-08-navidad-2026.mp4",
     "caption": "🛠️ Taller en Tenerife\n\nEsto es lo que salió de nuestra impresora en 2026: monederos para guagüeros, comederos con nombre, juegos de equilibrio, escudos de Carnaval y hasta una guagua de Titsa.\n\nEn total, 72 pedidos, 22 kilos de filamento y 1.254 horas de impresora desde marzo. Y las horas que quedan por delante.\n\nFeliz Navidad de parte del taller 🎄\n\n¿Qué has impreso tú este año? Cuéntanoslo en los comentarios 👇\n\n#navidad #feliznavidad #impresion3d #3dprinting #taller3d #tenerife #canarias #hechoentenerife #brami3d\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)",
-    "estado": "pendiente",
-    "publicado_en": null,
-    "publicado_at": null
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/DhV9YBXt_DK/",
+      "ig_story": "18023422424967389",
+      "fb": "122156996253360682",
+      "fb_story": "1480325956995599"
+    },
+    "publicado_at": "2026-12-24T19:40:46.001691Z"
   },
   {
     "id": "dic26-09",
