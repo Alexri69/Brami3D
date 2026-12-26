@@ -647,9 +647,14 @@
     "imagenes": [],
     "video": "https://app.brami3d.app/m/dic-09-stock-filamento.mp4",
     "caption": "📱 App para talleres 3D\n\n¿Cuánto filamento te queda? Sin mirar la bobina y sin pesar nada.\n\nCada pedido descuenta los gramos que has usado del stock, así que sabes lo que te queda antes de aceptar el siguiente encargo. Y si una bobina baja, lo ves venir.\n\nPlan básico gratis y 30 días de Pro sin tarjeta.\n\n👉 Pruébala en https://app.brami3d.app/?registro\n\n#impresion3d #3dprinting #filamento #stock #taller3d #maker #bambulab #tenerife #brami3d\n\n🎵 Night Owl – Broke For Free (CC BY 3.0)",
-    "estado": "pendiente",
-    "publicado_en": null,
-    "publicado_at": null
+    "estado": "publicado",
+    "publicado_en": {
+      "ig": "https://www.instagram.com/reel/DhbG5WdNu73/",
+      "ig_story": "17982168366156874",
+      "fb": "122157355275360682",
+      "fb_story": "29515953378099662"
+    },
+    "publicado_at": "2026-12-26T19:40:17.255978Z"
   },
   {
     "id": "dic26-10",
