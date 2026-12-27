@@ -656,3 +656,85 @@ test('resenaMensaje: saluda sin el número de conductor y firma según la config
   assert.match(fn({ proyecto: 'P' }, { nombre: 'Miguel 12920' }, { resenaFirma: 'Alex' }), /rev\.hola\{"n":", Miguel"\}[\s\S]*rev\.soyYo\{"n":"Alex","e":"Taller"\}/);
   assert.match(fn({ proyecto: 'P' }, {}, {}), /rev\.hola\{"n":""\}[\s\S]*rev\.soyEmp/);
 });
+
+// ── Cola sin conexión (2026-12-27) ──────────────────────────────────────────
+// Servidor de mentira: cada envío consume una respuesta de `respuestas` (una función o el objeto que devuelve supabase-js).
+function montarCola(respuestas, { alEnviar } = {}) {
+  const guardado = new Map(), enviados = [], avisos = [], esperas = [];
+  const K = 'b3d_outbox_u1';
+  const enviar = async (x) => {
+    enviados.push(x);
+    if (alEnviar) alEnviar(x, enviados.length);
+    const r = respuestas.length ? respuestas.shift() : { error: null, status: 200 };
+    if (r instanceof Error) throw r;
+    return r;
+  };
+  const sb = { from: () => ({ upsert: (p) => enviar(p.id), delete: () => ({ eq: (_, id) => ({ eq: () => enviar('del ' + id) }) }) }) };
+  const localStorage = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, v) };
+  const estado = { CU: { id: 'u1' } };
+  const nombres = ['_outboxK', '_outboxGet', '_outboxSet', '_outboxAdd', '_outboxCount', '_isNetErr', '_isTransitorio'];
+  const f = new Function('sb', 'localStorage', 'navigator', 'showToast', '_logError', 'setTimeout', 'estado', `
+    with(estado){ ${extractConstLine('OUTBOX_KEY')} ${extractConstLine('OUTBOX_MAX_INTENTOS')} let _flushing=false, _flushTimer=null;
+    const _updatePendingBadge=()=>{}, loadAll=async()=>{}, saveLocalCache=()=>{}, render=()=>{}, refreshAlerts=()=>{}, clearTimeout=()=>{};
+    ${nombres.map(extractFunction).join('\n')}
+    async ${extractFunction('flushOutbox')}
+    return { flushOutbox, add:_outboxAdd }; }`)(sb, localStorage, { onLine: true }, (m, tipo) => avisos.push(tipo),
+    () => {}, (fn) => { esperas.push(fn); return 1; }, estado);
+  return { ...f, enviados, avisos, esperas, estado, cola: () => JSON.parse(guardado.get(K) || '[]').map((e) => (e.payload || e).id) };
+}
+const guardar = (id) => ({ op: 'save', table: 'pedidos', payload: { id } });
+
+test('cola sin conexión: todo bien, se vacía en orden y avisa', async () => {
+  const c = montarCola([]);
+  c.add(guardar('a')); c.add({ op: 'del', table: 'pedidos', id: 'b' });
+  await c.flushOutbox();
+  assert.deepEqual([c.enviados, c.cola(), c.avisos], [['a', 'del b'], [], ['success']]);
+});
+
+test('cola sin conexión: un error pasajero del servidor no descarta nada y se reintenta', async () => {
+  for (const status of [0, 401, 408, 429, 500, 503]) {
+    const c = montarCola([{ error: { message: 'Service Unavailable' }, status }]);
+    c.add(guardar('a')); c.add(guardar('b'));
+    await c.flushOutbox();
+    assert.deepEqual([c.cola(), c.avisos, c.esperas.length], [['a', 'b'], [], 1], 'estado ' + status);
+    await c.esperas[0]();
+    assert.deepEqual([c.cola(), c.avisos], [[], ['success']], 'estado ' + status);
+  }
+});
+
+test('cola sin conexión: lo que se guarda durante la sincronización no se pisa', async () => {
+  let c;
+  c = montarCola([], { alEnviar: (id) => { if (id === 'a') c.add(guardar('nuevo')); } });
+  c.add(guardar('a'));
+  await c.flushOutbox();
+  assert.deepEqual([c.enviados, c.cola()], [['a', 'nuevo'], []]);
+  // y si lo siguiente falla por red, se conserva
+  c = montarCola([{ error: null, status: 200 }, new Error('Failed to fetch')], { alEnviar: (id) => { if (id === 'a') c.add(guardar('nuevo')); } });
+  c.add(guardar('a'));
+  await c.flushOutbox();
+  assert.deepEqual(c.cola(), ['nuevo']);
+});
+
+test('cola sin conexión: lo que el servidor rechaza se descarta con aviso, sin decir «sincronizado»', async () => {
+  const c = montarCola([{ error: { message: 'violates row-level security' }, status: 403 }]);
+  c.add(guardar('mala')); c.add(guardar('buena'));
+  await c.flushOutbox();
+  assert.deepEqual([c.enviados, c.cola(), c.avisos], [['mala', 'buena'], [], ['err']]);
+});
+
+test('cola sin conexión: un 500 que no se cura no atasca la cola para siempre', async () => {
+  const c = montarCola(Array.from({ length: 20 }, () => ({ error: { message: 'boom' }, status: 500 })));
+  c.add(guardar('mala')); c.add(guardar('buena'));
+  for (let i = 0; i < 20; i++) await c.flushOutbox();
+  assert.deepEqual([c.cola(), c.avisos], [[], ['err']]);
+});
+
+test('cola sin conexión: si se cierra la sesión a medias, no falla ni toca la cola de nadie', async () => {
+  const c = montarCola([], { alEnviar: (_, n) => { if (n === 1) c.estado.CU = null; } });
+  c.add(guardar('a')); c.add(guardar('b'));
+  await c.flushOutbox();
+  assert.deepEqual(c.enviados, ['a']);
+  c.estado.CU = { id: 'u1' };
+  await c.flushOutbox();
+  assert.deepEqual(c.cola(), []);
+});
