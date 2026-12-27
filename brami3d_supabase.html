@@ -893,6 +893,7 @@ body.light .kpi,body.light .ent,body.light .cl-tile,body.light .pg-head{box-shad
     </div>
     <nav id="sb-nav" style="flex:1;overflow-y:auto;overflow-x:hidden"></nav>
     <div style="border-top:1px solid #0d1c30;padding:8px 0">
+      <button class="nav-btn" id="fallo-btn" onclick="mostrarFallo()" title="Avisar de un fallo"><span style="font-size:18px;flex-shrink:0">🐞</span><span id="fallo-lbl">Avisar de un fallo</span></button>
       <button class="nav-btn" onclick="logout()" style="color:#ef4444"><span style="font-size:18px;flex-shrink:0">🚪</span><span id="logout-lbl">Cerrar sesión</span></button>
     </div>
   </div>
@@ -2801,6 +2802,7 @@ function mobMore(){
 
   openModal(msh(t('common.menu'),`
     ${body}
+    <button onclick="mostrarFallo()" style="width:100%;padding:14px;background:var(--bg4);border:1.5px solid #132540;border-radius:12px;color:var(--text3);font-size:14px;font-weight:700;margin-bottom:8px">🐞 ${t('fallo.btn')}</button>
     <button onclick="logout()" style="width:100%;padding:14px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:12px;color:#f87171;font-size:14px;font-weight:700;margin-top:4px">🚪 ${t('common.logout')}</button>
   `));
 }
@@ -2812,6 +2814,7 @@ function toggleSb(){
   document.querySelectorAll('.nl').forEach(e=>e.style.display=SB_OPEN?'':'none');
   const bl=$('brand-lbl');if(bl)bl.style.display=SB_OPEN?'':'none';
   const ll=$('logout-lbl');if(ll)ll.style.display=SB_OPEN?'':'none';
+  const fl=$('fallo-lbl');if(fl)fl.style.display=SB_OPEN?'':'none';
 }
 
 function refreshAlerts(){
@@ -3070,10 +3073,40 @@ function mostrarAyuda(){
       ${qa(t('help.q3'),t('help.a3'))}
     </div>
     <div style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn-secondary" style="padding:12px;font-size:14px;font-weight:700" onclick="mostrarFallo()">🐞 ${esc(t('fallo.btn'))}</button>
       <a href="${wa}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(37,211,102,.12);border:1.5px solid rgba(37,211,102,.3);color:#25d366;border-radius:9px;padding:12px;font-size:14px;font-weight:700;text-decoration:none">💬 ${esc(t('help.wa'))}</a>
       <a href="${mail}" style="display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(59,130,246,.12);border:1.5px solid rgba(59,130,246,.3);color:#60a5fa;border-radius:9px;padding:12px;font-size:14px;font-weight:700;text-decoration:none">✉️ ${esc(t('help.email'))}</a>
     </div>`;
   openModal(msh(t('help.title'), body));
+}
+
+// ── Avisar de un fallo (Edge Function 'reportar-fallo' → correo al owner) ──
+function mostrarFallo(){
+  openModal(msh(t('fallo.title'),`
+    <p style="color:var(--text3);margin:0 0 12px;font-size:14px;line-height:1.6">${esc(t('fallo.intro'))}</p>
+    <label for="fallo-txt" style="display:block;font-size:13px;color:var(--text3);font-weight:600;margin-bottom:6px">${esc(t('fallo.label'))}</label>
+    <textarea id="fallo-txt" rows="5" maxlength="3000" placeholder="${esc(t('fallo.ph'))}" style="width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg4);color:var(--text2);font-size:16px;resize:vertical"></textarea>
+    <div style="font-size:12.5px;color:var(--text3);line-height:1.5;margin:8px 0 14px">${esc(t('fallo.nota'))}</div>
+    <button class="btn-primary" id="fallo-send" style="width:100%;min-height:44px;justify-content:center;text-align:center" onclick="_enviarFallo()">${esc(t('fallo.send'))}</button>`));
+}
+async function _enviarFallo(){
+  const ta=$('fallo-txt'), btn=$('fallo-send'); if(!ta||!btn||btn.disabled) return;
+  const texto=ta.value.trim();
+  if(texto.length<5){ showToast(t('fallo.corto'),'err'); ta.focus(); return; }
+  btn.disabled=true; btn.textContent=t('fallo.sending');
+  let ok=false;
+  try{
+    const r=await fetch(SUPA_URL+'/functions/v1/reportar-fallo',{
+      method:'POST',
+      headers:{ 'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+SUPA_KEY,'x-user-token':await _tokenSesion() },
+      body:JSON.stringify({ texto, pantalla:PAGE })
+    });
+    ok=r.ok;
+  }catch(_){}
+  if(ok){ if($('fallo-txt')===ta) closeModal(); showToast(t('fallo.ok'),'ok',6000); return; }
+  // Si falla, el texto sigue en pantalla para no obligar a escribirlo otra vez.
+  btn.disabled=false; btn.textContent=t('fallo.send');
+  showToast(t('fallo.err'),'err',8000);
 }
 
 // ── Programa de referidos ──────────────────────────────────────────────────

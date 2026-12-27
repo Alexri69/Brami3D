@@ -25,7 +25,7 @@ SUPA_KEY = "sb_publishable_4gEjOV3kyfh8_I0f861iow__6b1ueIi"
 # recordatorios/reenganche corren los lunes (margen 8); backup-mensual el dia 1 (margen 35);
 # copia-semanal (copia del taller por correo, sql/037) los lunes.
 ESPERADOS = {"recordatorios": 8, "reenganche": 8, "backup-mensual": 35,
-             "copia-semanal": 8}
+             "copia-semanal": 8, "avisar-errores": 2}
 
 
 def cargar_latidos():
