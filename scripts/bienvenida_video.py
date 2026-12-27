@@ -5,7 +5,8 @@ Bienvenida con vídeo: envía a los usuarios de la app el tutorial de bienvenida
 (https://youtu.be/aAl9ciOPreE) vía Resend / Edge Function enviar-doc. Sale de
 hola@brami3d.app con responder-a brami3d@gmail.com.
 
-Mismo mecanismo que encuesta_inactivos.py. La lista se pasa por --to.
+Desde el 2026-12-27 sale sola al confirmar la cuenta (Edge Function `bienvenida`,
+sql/039); este script queda para envíos a mano. Mismo mecanismo que encuesta_inactivos.py. La lista se pasa por --to.
 Credenciales en ../.env: DEMO_USER / DEMO_PASS (cuenta para autenticar el envío).
 
 Uso:
