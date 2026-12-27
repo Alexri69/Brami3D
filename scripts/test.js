@@ -638,6 +638,18 @@ test('resenasPendientes: 3-90 días, último pedido del cliente, sin repetir ni 
   assert.deepEqual(fn(pedidos, clientes, hoy).map((r) => [r.cl.id, r.o.id, r.dias]), [['h', 9, 3], ['a', 2, 5]]);
 });
 
+test('avisoResenaToca: solo con pedidos entregados, sin enlace y sin haberlo descartado', () => {
+  const fn = new Function('resenaUrl', `${extractFunction('avisoResenaToca')}; return avisoResenaToca;`)((c) => (c || {}).resenaUrl || '');
+  const ent = [{ estado: 'pendiente' }, { estado: 'entregado' }];
+  assert.equal(fn(ent, {}, {}, false), true);
+  assert.equal(fn(ent, null, undefined, false), true);
+  assert.equal(fn([{ estado: 'pendiente' }], {}, {}, false), false);
+  assert.equal(fn([], {}, {}, false), false);
+  assert.equal(fn(ent, { resenaUrl: 'https://x.y/z' }, {}, false), false);
+  assert.equal(fn(ent, {}, { aviso_resena: 'no' }, false), false);
+  assert.equal(fn(ent, {}, {}, true), false);
+});
+
 test('resenaMensaje: saluda sin el número de conductor y firma según la configuración', () => {
   const fn = new Function('t', 'brandFooterName', 'resenaUrl', `${extractFunction('resenaMensaje')}; return resenaMensaje;`)(
     (k, v) => k + JSON.stringify(v || {}), () => 'Taller', () => 'https://x');

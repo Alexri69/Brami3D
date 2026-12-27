@@ -4101,6 +4101,30 @@ async function _enviarAvisoListoEmail(id){
   if(ok) closeModal();
 }
 
+// Aviso en Inicio para quien ya entrega pedidos y no ha puesto su enlace de reseñas
+// (sin enlace no ve ni la lista ni el botón ⭐, así que no sabría que existe).
+// «No, gracias» se guarda en su cuenta (user_metadata) para que valga en todos sus
+// dispositivos, y en localStorage por si en ese momento no hay conexión.
+function avisoResenaToca(pedidos,cfg,meta,descartadoLocal){
+  if(resenaUrl(cfg)||descartadoLocal||(meta||{}).aviso_resena==='no') return false;
+  return (pedidos||[]).some(o=>o.estado==='entregado');
+}
+function _avisoResenaK(){ return 'b3d_avisoResena_'+(CU?CU.id:'anon'); }
+function avisoResenaHTML(pedidos,cfg){
+  let local=false; try{ local=localStorage.getItem(_avisoResenaK())==='no'; }catch(_){}
+  if(!_hasResena||!CU||!avisoResenaToca(pedidos,cfg,CU.user_metadata,local)) return '';
+  return `<section class="dash-alert" id="aviso-resena" style="--c:#facc15;margin-bottom:20px"><div class="al-h" style="margin-bottom:10px"><span class="al-ico" aria-hidden="true">⭐</span><div class="al-ht"><div class="al-tit">${t('rev.avT')}</div><div class="al-sub" style="font-size:13px;line-height:1.5">${t('rev.avD')}</div></div></div><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="al-btn" style="--c:#facc15;min-height:40px;padding:8px 14px;font-size:13px" onclick="irAEnlaceResena()">${t('rev.avSi')}</button><button class="al-btn" style="--c:#94a3b8;min-height:40px;padding:8px 14px;font-size:13px" onclick="descartarAvisoResena()">${t('rev.avNo')}</button></div></section>`;
+}
+function irAEnlaceResena(){
+  goTo('configuracion');
+  const i=$('ff_biz_resena'); if(i){ i.scrollIntoView({block:'center'}); i.focus({preventScroll:true}); }
+}
+function descartarAvisoResena(){
+  try{ localStorage.setItem(_avisoResenaK(),'no'); }catch(_){}
+  render();
+  sb.auth.updateUser({data:{aviso_resena:'no'}}).then(()=>{},()=>{});
+}
+
 // Clientes a los que toca pedir reseña: su último pedido se entregó hace entre 3 y
 // 90 días, tienen teléfono o email y aún no se les ha pedido ni se han descartado.
 const RESENA_DIAS_MIN=3, RESENA_DIAS_MAX=90;
@@ -4806,7 +4830,7 @@ ${kpiHTML(t('dash.totalOrders'),orders.length,'','#6366f1','🧾',"goTo('pedidos
     :vacioHTML('📦',t('dash.noOrdersYet'),'',`<button class="btn-primary" onclick="editO(null)">➕ ${t('dash.quickNew')}</button>`);
 
   const cab=(ico,tit,extra='')=>`<div class="dcard-h"><span aria-hidden="true">${ico}</span><div class="card-title">${tit}</div>${extra}</div>`;
-  return `${hero}${kpis}${atencion}
+  return `${hero}${kpis}${atencion}${avisoResenaHTML(orders,cfg)}
 <div class="dash-grid g21">
 <section class="card dcard">${cab('📅',`${t('dash.incomeByMonth')} (${esc(cfg.moneda||'€')})`)}<div class="dchart"><canvas id="ch-ingresos"></canvas></div></section>
 <section class="card dcard">${cab('🍩',t('dash.byStatus'),`<span class="dcard-x">${t('dash.tapToFilter').replace(/^—\s*/,'')}</span>`)}<div style="position:relative;height:150px;margin-bottom:14px"><canvas id="ch-estados"></canvas></div><div class="est-list">${eList}</div></section>
