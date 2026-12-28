@@ -2550,29 +2550,44 @@ function _updatePendingBadge(){
   }
 }
 
-// Reintenta las operaciones pendientes. Las que fallan por red se conservan;
-// las que fallan por error de servidor (RLS, constraint) se descartan para no
-// bloquear la cola indefinidamente.
+// Fallos que se curan solos (servidor caído, demasiadas peticiones, sesión caducada): se conserva y se reintenta.
+const OUTBOX_MAX_INTENTOS = 20;
+function _isTransitorio(status){ return status===0||status===401||status===408||status===429||status>=500; }
+
+// Reintenta las operaciones pendientes, de una en una: cada una sale de la cola guardada solo cuando el servidor ha
+// contestado, así no se pisa lo que se encole mientras tanto. Los fallos de red o pasajeros se conservan; lo que el
+// servidor rechaza (RLS, constraint) se descarta CON AVISO para no bloquear la cola indefinidamente.
+let _flushTimer = null;
 async function flushOutbox(){
   if(_flushing || !CU || !CU.id || !navigator.onLine) return;
-  const queue=_outboxGet();
-  if(!queue.length) return;
+  const uid=CU.id;
+  let hechas=0, reintentar=false; const descartadas=[];
   _flushing=true;
-  const rest=[]; const descartadas=[]; let stop=false;
-  for(const e of queue){
-    if(stop){ rest.push(e); continue; }
-    try {
-      let error;
-      if(e.op==='del'){ ({error}=await sb.from(e.table).delete().eq('id',e.id).eq('user_id',CU.id)); }
-      else { ({error}=await sb.from(e.table).upsert(e.payload,{onConflict:'id'})); }
-      if(error){
-        if(_isNetErr(error)){ rest.push(e); stop=true; }      // sigue sin red → parar y conservar
-        else { descartadas.push(e.table+': '+error.message); console.warn('outbox: descartada op con error de servidor', e.table, error.message); }
+  clearTimeout(_flushTimer);
+  try {
+    while(CU && CU.id===uid){
+      const e=_outboxGet()[0];
+      if(!e) break;
+      const era=JSON.stringify(e);
+      let error, status;
+      try {
+        if(e.op==='del'){ ({error,status}=await sb.from(e.table).delete().eq('id',e.id).eq('user_id',uid)); }
+        else { ({error,status}=await sb.from(e.table).upsert(e.payload,{onConflict:'id'})); }
+      } catch(err){ reintentar=true; break; }                 // promesa rechazada (red) → parar y conservar
+      if(!CU || CU.id!==uid) break;                           // ha cerrado sesión: repetirlo luego no hace daño
+      const cola=_outboxGet();
+      const sigue=cola.length>0 && JSON.stringify(cola[0])===era;   // otra pestaña puede haberla enviado ya
+      if(error && (_isNetErr(error) || _isTransitorio(status))){
+        if(sigue && status>=500){ cola[0].intentos=(e.intentos||0)+1; _outboxSet(cola); }
+        if(!(status>=500 && (e.intentos||0)+1>=OUTBOX_MAX_INTENTOS)){ reintentar=true; break; }
       }
-    } catch(err){ rest.push(e); stop=true; }                  // promesa rechazada (red) → parar
-  }
-  _outboxSet(rest);
-  _flushing=false;
+      if(error){ descartadas.push(e.table+': '+error.message); console.warn('outbox: descartada op con error de servidor', e.table, error.message); }
+      else hechas++;
+      if(sigue){ cola.shift(); _outboxSet(cola); }
+    }
+  } finally { _flushing=false; }
+  if(reintentar) _flushTimer=setTimeout(flushOutbox, 30000);
+  if(!CU || CU.id!==uid) return;
   _updatePendingBadge();
   // Avisar SIEMPRE de lo descartado: antes se tiraba con un console.warn y el
   // usuario creía que su cambio offline se había guardado.
@@ -2580,8 +2595,8 @@ async function flushOutbox(){
     showToast('⚠️ '+descartadas.length+' cambio(s) offline no se pudieron sincronizar y se han descartado ('+descartadas[0]+')','err',9000);
     try { _logError('outbox descartada: '+descartadas.join(' | ')); } catch(_){}
   }
-  if(rest.length===0){
-    showToast('✅ Cambios sincronizados','success');
+  if((hechas || descartadas.length) && !_outboxCount()){
+    if(!descartadas.length) showToast('✅ Cambios sincronizados','success');
     try { await loadAll(true); saveLocalCache(); render(); refreshAlerts(); } catch(_){}
   }
 }
